@@ -1,0 +1,74 @@
+# Everything you may want to change lives here. Restart the orchestrator after editing.
+
+[run]
+days = 3
+every_hours = 6            # one research round per domain this often
+review_every_hours = 12    # main agent reviews progress and picks questions
+digest_every_hours = 6     # summary sent to ntfy
+
+[limits]
+agents_at_once = 2
+calls_per_day = 80         # all agents together; protects your Claude plan
+pages_per_round = 12
+searches_per_round = 4
+attempts = 2               # tries per round before it is skipped
+fails_before_pause = 3     # a domain pauses after this many failed rounds in a row
+limit_pause_minutes = 30   # wait this long after Claude reports a usage limit
+queue_per_domain = 30
+
+[minutes]                  # longest time one agent may run
+research = 20
+checker = 15
+main = 10
+database = 4
+
+[agents]
+runner = "claude"          # "claude" or "standin" (free rehearsal, invented data)
+research = "sonnet"
+checker = "sonnet"
+main = "sonnet"
+database = "haiku"
+
+[ntfy]
+server = "https://ntfy.sh"
+
+[pinecone]
+api = "https://api.pinecone.io"
+index = "market-gaps"
+min_match = 0.2            # ignore stored records less related than this
+
+[domains.healthcare]
+name = "Healthcare"
+scope = "Hospitals, clinics, diagnostics, patient care, health administration and health data."
+questions = [
+  "Which administrative tasks take the most staff time in hospitals and clinics, and where do current tools fall short?",
+  "What unmet needs do small clinics report with electronic health records and billing?",
+  "Where do patients drop out between diagnosis, referral and treatment, and what is missing to prevent it?",
+]
+
+[domains.physical-ai]
+name = "Physical AI"
+scope = "Robots, drones, autonomous machines, and the sensors, data and software they need in the real world."
+questions = [
+  "What stops warehouses and factories from deploying more robots, according to operators?",
+  "What gaps exist in collecting training data and testing robots safely?",
+  "Which maintenance and monitoring problems do robot fleet operators report?",
+]
+
+[domains.defense]
+name = "Defense"
+scope = "Public information on defense business needs: procurement, logistics, maintenance, training and cybersecurity. Never weapon design, targeting or classified material."
+questions = [
+  "Which maintenance, spare parts and readiness problems do public defense audits report?",
+  "What stops small companies from selling to defense departments?",
+  "Which training and simulation needs do public defense reports say are unmet?",
+]
+
+[domains.services]
+name = "Service sector"
+scope = "Service businesses: hospitality, home services, logistics, professional services and customer support."
+questions = [
+  "Which tasks do small service businesses still do by hand, and why has software not solved them?",
+  "What causes the most lost revenue in home and field service companies?",
+  "Where do customer support teams report that AI tools fail?",
+]

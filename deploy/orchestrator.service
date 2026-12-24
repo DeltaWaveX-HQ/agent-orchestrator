@@ -1,0 +1,18 @@
+# User service for the server: ~/.config/systemd/user/orchestrator.service
+[Unit]
+Description=Agent orchestrator
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/agent-orchestrator
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Holds CLAUDE_CODE_OAUTH_TOKEN, readable only by you
+EnvironmentFile=%h/.config/orchestrator.env
+ExecStart=/usr/bin/python3 -m app serve
+Restart=always
+RestartSec=10
+MemoryMax=4G
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
