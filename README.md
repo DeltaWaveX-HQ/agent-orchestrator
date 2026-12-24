@@ -162,6 +162,7 @@ Records are saved in SQLite first. If Pinecone is down, they wait there and are 
 | `app/web.py` | The safe page reader |
 | `app/store.py` | SQLite records and word search |
 | `app/pinecone.py` | Saving to and searching Pinecone |
+| `app/update.py` | The server update: review, tests, install and undo |
 | `app/standin.py` | Free pretend agents for tests |
 | `deploy/orchestrator.service` | Keeps it running on a Linux server |
 
@@ -204,6 +205,7 @@ Run these from this folder:
 | `python3 -m app watch` | Live screen: which agent is doing what |
 | `python3 -m app status` | Show progress |
 | `python3 -m app round` | Run one extra round in every domain now, with about 5 extra calls per domain allowed today |
+| `python3 -m app update` | On a server: review and install the newest version from GitHub |
 | `python3 -m app stop` | Stop all agents within a few seconds |
 | `python3 -m app resume` | Continue after a stop |
 | `python3 -m app resume defense` | Unpause one domain |
@@ -233,6 +235,24 @@ Without Pinecone everything still works, but search matches words instead of mea
 ## Changing things
 
 Edit [config.toml](config.toml), then restart `serve`. To add a domain, copy a `[domains.x]` block. This also works during a run: the new domain starts with its own questions after the restart.
+
+## Updating the server
+
+Pushing to GitHub never changes the server. Someone with access to it has to run:
+
+```bash
+cd ~/agent-orchestrator && python3 -m app update
+```
+
+1. It shows who changed what, and every changed line.
+2. It waits for you to type `yes`. Anything else cancels.
+3. It runs the new version's tests, and opens a copy of your data with it. If either fails, nothing is installed.
+4. It lets working agents finish, then installs the new version and restarts.
+5. If the new version does not start and stay up, the old version and its data come back.
+
+Read the changes before you say yes: the tests are part of the new version, so they show that it works, not that it is safe. Pushed code runs with your Claude login and Pinecone key.
+
+A new domain only needs a `[domains.x]` block in `config.toml`. A new type of agent needs code in `app/agents.py` and `app/orchestrator.py`.
 
 ## Rehearse for free
 

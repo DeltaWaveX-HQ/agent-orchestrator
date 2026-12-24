@@ -32,6 +32,11 @@ database = "haiku"
 [ntfy]
 server = "https://ntfy.sh"
 
+[update]                   # where the server's update command gets new versions
+repo = "https://github.com/DeltaWaveX-HQ/agent-orchestrator.git"
+branch = "main"
+healthy_seconds = 15       # a new version must run this long, or the old one comes back
+
 [pinecone]
 api = "https://api.pinecone.io"
 index = "market-gaps"

@@ -77,7 +77,7 @@ def main():
     s.add_parser("start", help="begin a run").add_argument("--days", type=float, default=CFG["run"]["days"])
     s.add_parser("extend", help="add days").add_argument("days", type=float)
     s.add_parser("resume", help="continue after stop, or unpause a domain").add_argument("domain", nargs="?", choices=list(DOMAINS))
-    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", report="write a report now", topic="show the ntfy topic", pinecone="connect Pinecone and send saved records").items(): s.add_parser(n, help=h)
+    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", update="review and install the newest version from GitHub", report="write a report now", topic="show the ntfy topic", pinecone="connect Pinecone and send saved records").items(): s.add_parser(n, help=h)
     a = p.parse_args()
     store.init()
     if a.cmd == "serve": orchestrator.serve()
@@ -101,6 +101,11 @@ def main():
         try: print("Connected:", pinecone.setup()); print("Records sent:", pinecone.sync())
         except pinecone.PineconeError as e: raise SystemExit(str(e))
     elif a.cmd == "watch": watch()
+    elif a.cmd == "update":
+        from . import update
+        try: update.main()
+        except update.Stop as e: raise SystemExit(str(e))
+        except (KeyboardInterrupt, EOFError): raise SystemExit("\nCancelled. Nothing changed.")
     elif a.cmd == "round": orchestrator.round_now(); print("Every domain will run one round now. See it with: watch")
     elif a.cmd == "topic":
         f = store.HOME / "ntfy_topic"
