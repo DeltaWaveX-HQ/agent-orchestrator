@@ -62,7 +62,7 @@ def guard(role):
     """The last check before any agent starts. Code decides this, never an agent."""
     if store.get("state") != "running" and role != "report": raise Paused("stopped")
     if (store.get("paused_until") or 0) > time.time(): raise Paused("waiting")
-    if store.calls_today() >= store.CFG["limits"]["calls_per_day"]:
+    if store.calls_today() >= store.call_limit():
         store.put("paused_until", store.midnight() + 86400 + 60)
         store.notice(f"cap-{store.midnight():.0f}", "Daily limit reached",
                      "The agents used today's allowance and will continue after midnight.", 4)
@@ -101,7 +101,8 @@ def run(role, payload, domain="", round_id=""):
         inp.write(json.dumps(payload, ensure_ascii=False).encode()); inp.seek(0)
         # Counted before it starts, so a crash can never hide usage.
         with store.tx() as c:
-            call = c.execute("insert into calls values(?,?,?,0,0)", (start, role, domain)).lastrowid
+            call = c.execute("insert into calls values(?,?,?,0,0,?,?)",
+                             (start, role, domain, round_id, payload.get("question") or payload.get("gap") or "")).lastrowid
         p = subprocess.Popen(command(role, domain, round_id), stdin=inp, stdout=out, stderr=err, cwd=empty, env=env,
                              start_new_session=True)
         try:

@@ -2,7 +2,7 @@
 
 [run]
 days = 3
-every_hours = 6            # one research round per domain this often
+every_hours = 18           # one research round per domain this often (about 5 agent calls each)
 review_every_hours = 12    # main agent reviews progress and picks questions
 digest_every_hours = 6     # summary sent to ntfy
 
@@ -71,4 +71,84 @@ questions = [
   "Which tasks do small service businesses still do by hand, and why has software not solved them?",
   "What causes the most lost revenue in home and field service companies?",
   "Where do customer support teams report that AI tools fail?",
+]
+
+[domains.climate]
+name = "Climate"
+scope = "Climate tech: emissions measurement, energy, carbon markets, climate risk, adaptation and reporting rules."
+questions = [
+  "What do companies report as the hardest part of measuring and reporting emissions, and where do current tools fall short?",
+  "Which climate risk or adaptation needs do insurers, cities or utilities say are unmet?",
+]
+
+[domains.law]
+name = "Law"
+scope = "Law firms, in-house legal teams, courts, compliance and access to justice."
+questions = [
+  "Which legal tasks still take lawyers and in-house teams the most time, and why have AI tools not solved them?",
+  "What unmet needs do small law firms, courts or people without lawyers report?",
+]
+
+[domains.agriculture]
+name = "Agriculture"
+scope = "Farming, livestock, food supply, farm finance and rural services."
+questions = [
+  "Which problems cost farmers the most income, and why do current farm technology tools go unused?",
+  "What unmet needs do smallholder farmers report around advice, credit, storage and selling?",
+]
+
+[domains.media]
+name = "Media"
+scope = "News, film, music, publishing, creators, advertising and content rights."
+questions = [
+  "Which production, rights or payment problems do creators and media companies report as unsolved?",
+  "What needs has AI-generated content created for checking authenticity, licensing and attribution?",
+]
+
+[domains.space]
+name = "Space"
+scope = "Commercial and civil space: satellites, launch, ground systems, Earth observation data and space safety. Never weapons."
+questions = [
+  "What stops businesses and governments from making more use of satellite data?",
+  "Which satellite operations, ground station or debris problems do operators and agencies report as unmet?",
+]
+
+[domains.logistics]
+name = "Logistics"
+scope = "Freight, warehousing, last-mile delivery, ports, customs and supply chain visibility."
+questions = [
+  "Which freight, customs or warehouse tasks are still done by phone, email and spreadsheets, and why?",
+  "What causes the most avoidable cost or delay for small shippers and carriers?",
+]
+
+[domains.enterprise-saas]
+name = "Enterprise and SaaS"
+scope = "Business software: AI adoption, integration, security, data, finance, HR and IT operations."
+questions = [
+  "What stops companies from moving AI agents and AI projects from pilot into daily use?",
+  "Which problems with software cost, integration or security do IT buyers report as unsolved?",
+]
+
+[domains.edtech]
+name = "Edtech"
+scope = "Schools, universities, workforce training, tutoring, assessment and education administration."
+questions = [
+  "Which tasks take teachers the most time outside teaching, and where do current tools fall short?",
+  "What unmet needs do schools, colleges or employers report in assessment and job skills training?",
+]
+
+[domains.manufacturing]
+name = "Manufacturing"
+scope = "Factories: quality, maintenance, planning, skills, safety and supplier management."
+questions = [
+  "Which quality, maintenance or planning problems do small and mid-size manufacturers report as unsolved?",
+  "What stops manufacturers from using AI and factory data, according to surveys of operators?",
+]
+
+[domains.fintech]
+name = "Fintech"
+scope = "Banking, lending, payments, insurance, fraud, compliance and financial AI governance. Market needs only, never investment advice."
+questions = [
+  "What do lenders in India, Singapore and the EU need for AI governance and model risk under RBI, MAS and EU AI Act rules, and what do current tools miss?",
+  "Which compliance, fraud or lending problems do banks and fintech companies report as unsolved?",
 ]

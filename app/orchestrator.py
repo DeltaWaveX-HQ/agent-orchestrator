@@ -7,6 +7,8 @@ from .store import CFG, DOMAINS
 
 HOUR = 3600
 LIM = CFG["limits"]
+NEXT_QUESTION = ("select id,text from questions where domain=? and status='queued' order by case when source='main' then 0 "
+                 "when source like 'asked by%' then 1 when source='proof' then 2 else 3 end, id limit 1")
 
 # ---------- checking proof ----------
 
@@ -188,7 +190,7 @@ def digest(slot):
     lines = [f"{x['name']}: {n('select count(*) from rounds where domain=? and status=?', d, 'done')} rounds, "
              f"{n('select count(*) from gaps where domain=? and status=?', d, 'supported')} supported gaps"
              + (" (paused)" if store.get(f"paused:{d}") else "") for d, x in DOMAINS.items()]
-    lines += [f"Agent calls today: {store.calls_today()} of {LIM['calls_per_day']}", store.get("review_note", "")]
+    lines += [f"Agent calls today: {store.calls_today()} of {store.call_limit()}", store.get("review_note", "")]
     store.notice(f"digest-{slot}", "Progress update", "\n".join(filter(None, lines)), 3)
 
 def send_notices():
@@ -206,6 +208,19 @@ def send_records():
     except pinecone.PineconeError as e:
         store.event(str(e))
         store.notice(f"pinecone-{store.midnight():.0f}", "Pinecone is not saving", "Records are safe on this machine and will be sent later. " + str(e)[:200], 4)
+
+def next_round(last):
+    """When a domain that last started at this time is due again. The round command makes every domain due once."""
+    asked = store.get("round_now") or 0
+    return asked if asked > last else last + CFG["run"]["every_hours"] * HOUR
+
+def round_now():
+    if store.get("state") != "running": raise SystemExit("The run is not active. Use start, resume or extend first.")
+    extra = f"extra:{store.midnight():.0f}"
+    with store.tx() as c:
+        store.put(extra, store.get(extra, 0) + 5 * len(DOMAINS), c)   # a round takes about 5 calls per domain
+        store.put("round_now", time.time(), c)
+        store.put("paused_until", 0, c)
 
 # ---------- the clock ----------
 
@@ -258,14 +273,21 @@ class Orchestrator:
         if len(self.busy) >= LIM["agents_at_once"] or store.get(f"paused:{d}"): return
         with store.tx() as c:
             last = c.execute("select max(started), sum(status='running'), count(*) from rounds where domain=?", (d,)).fetchone()
-            if last[1] or (last[0] and now - last[0] < CFG["run"]["every_hours"] * HOUR): return
-            q = c.execute("select id from questions where domain=? and status='queued' order by "
-                          "case when source='main' then 0 when source like 'asked by%' then 1 when source='proof' then 2 else 3 end, id", (d,)).fetchone()
+            if last[1] or (last[0] and now < next_round(last[0])): return
+            q = c.execute(NEXT_QUESTION, (d,)).fetchone()
             if not q: return
             rid = f"{d}-{last[2] + 1}"
             c.execute("insert into rounds(id,domain,question_id,started) values(?,?,?,?)", (rid, d, q[0], now))
             c.execute("update questions set status='asked' where id=?", (q[0],))
         self.submit(rid, lambda: research_round(rid), lambda why: round_failed(rid, why))
+
+def add_new_domains():
+    """Give domains added to config.toml during a run their starting questions."""
+    if store.get("state") not in ("running", "stopped"): return
+    with store.tx() as c:
+        for d, x in DOMAINS.items():
+            if not c.execute("select 1 from questions where domain=?", (d,)).fetchone():
+                for q in x["questions"]: store.add_question(c, d, q, "start")
 
 def start(days):
     if store.get("state") in ("running", "stopped"): raise SystemExit("A run already exists. Use status, resume or extend.")
@@ -282,6 +304,8 @@ def serve(until_finished=False):
     lock = open(store.HOME / "lock", "w")
     try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: raise SystemExit("The orchestrator is already running.")
+    add_new_domains()
+    store.put("serving_since", time.time())
     o = Orchestrator()
     while True:
         try: o.tick()

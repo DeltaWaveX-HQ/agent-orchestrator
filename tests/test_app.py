@@ -8,7 +8,8 @@ ROOT = Path(__file__).resolve().parent.parent
 class Lab:
     def __init__(self, tmp, **change):
         self.home = tmp / "data"; self.home.mkdir()
-        t = (ROOT / "config.toml").read_text()
+        head, *domains = re.split(r"(?m)^(?=\[domains\.)", (ROOT / "config.toml").read_text())
+        t = head + "".join(domains[:4])                                                            # four keep the tests quick
         base = dict(runner='"standin"', every_hours=0.0003, review_every_hours=0.002, digest_every_hours=0.001, tick_seconds=0.1)
         t = t.replace("[run]", "[run]\nspeed = 0.01\ntick_seconds = 0.1")
         for k, v in (base | change).items(): t = re.sub(rf"(?m)^{k} = \S+", f"{k} = {v}", t)
@@ -102,6 +103,27 @@ def test_failures_pause_the_domain_and_alert(lab):
 
 def test_timeout(lab):
     l = lab(research=0.01); l.mode("slow"); l.cli("start"); l.serve(); l.wait("select count(*) from events where text like '%took too long%'")
+
+def test_extra_round_now(lab):
+    l = lab(every_hours=5, calls_per_day=30); l.cli("start"); l.serve(); l.wait(DONE, 4); time.sleep(2)
+    assert l.n("select count(*) from rounds") == 4
+    l.cli("round"); l.wait(DONE, 8); time.sleep(2)
+    assert l.n("select count(*) from rounds") == 8 and "/50" in l.cli("status").replace(" of ", "/")   # once each, with 20 extra calls
+
+def test_live_screen(lab):
+    l = lab(every_hours=5); l.mode("slow"); l.cli("start"); l.serve(); l.wait("select count(*) from calls", 2)
+    show = [sys.executable, "-c", "from app.__main__ import screen; print(screen(200))"]
+    out = subprocess.run(show, env=l.env, capture_output=True, text=True); assert out.returncode == 0, out.stderr
+    assert "Researcher is looking for the answer to" in out.stdout and l.n("select about from calls") in out.stdout
+    l.kill(); l.mode(""); l.serve(); l.wait(DONE, 4)
+    out = subprocess.run(show, env=l.env, capture_output=True, text=True).stdout
+    assert "2 findings" in out and "is looking for" not in out                                     # interrupted calls are not shown as working
+
+def test_domain_added_during_a_run(lab, tmp_path):
+    l = lab(every_hours=5); l.cli("start"); l.serve(); l.wait(DONE, 4); l.kill()
+    with open(tmp_path / "config.toml", "a") as f: f.write('\n[domains.extra]\nname = "Extra"\nscope = "Extra"\nquestions = ["What is missing in the extra domain?"]\n')
+    l.serve(); l.wait("select count(*) from rounds where domain='extra' and status='done'")
+    assert l.n("select count(*) from rounds") == 5                                                 # the others were not repeated
 
 def test_only_one_orchestrator(lab):
     l = lab(); l.cli("start"); l.serve(); time.sleep(1); assert "already running" in l.cli("serve", ok=False)

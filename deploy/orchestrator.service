@@ -6,8 +6,8 @@ StartLimitIntervalSec=0
 [Service]
 WorkingDirectory=%h/agent-orchestrator
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-# Holds CLAUDE_CODE_OAUTH_TOKEN, readable only by you
-EnvironmentFile=%h/.config/orchestrator.env
+# Optional: CLAUDE_CODE_OAUTH_TOKEN. Without it, Claude Code's own sign-in on the server is used
+EnvironmentFile=-%h/.config/orchestrator.env
 ExecStart=/usr/bin/python3 -m app serve
 Restart=always
 RestartSec=10

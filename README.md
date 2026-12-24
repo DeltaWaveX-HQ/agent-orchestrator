@@ -10,7 +10,9 @@ Run these from this folder:
 |---|---|
 | `python3 -m app start` | Begin a run (3 days; change with `--days 7`) |
 | `python3 -m app serve` | Run the orchestrator. Research only happens while this is on |
+| `python3 -m app watch` | Live screen: which agent is doing what |
 | `python3 -m app status` | Show progress |
+| `python3 -m app round` | Run one extra round in every domain now, with about 5 extra calls per domain allowed today |
 | `python3 -m app stop` | Stop all agents within a few seconds |
 | `python3 -m app resume` | Continue after a stop |
 | `python3 -m app resume defense` | Unpause one domain |
@@ -39,7 +41,7 @@ Without Pinecone everything still works, but search matches words instead of mea
 
 ## Changing things
 
-Edit [config.toml](config.toml), then restart `serve`. To add a domain, copy a `[domains.x]` block. A domain added during a run gets its first questions from the main agent.
+Edit [config.toml](config.toml), then restart `serve`. To add a domain, copy a `[domains.x]` block. This also works during a run: the new domain starts with its own questions after the restart.
 
 ## Rehearse for free
 

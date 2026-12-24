@@ -22,7 +22,8 @@ create table if not exists records(id integer primary key, key text unique, kind
 create virtual table if not exists records_fts using fts5(title, body, quote);
 create table if not exists gaps(id integer primary key, domain text, title text, body text, status text,
   score int, round_id text, created real, attempts int default 0, not_before real default 0, unique(domain, title));
-create table if not exists calls(ts real, role text, domain text, ok int, seconds real);
+create table if not exists calls(ts real, role text, domain text, ok int, seconds real,
+  round_id text, about text);
 create table if not exists notices(id integer primary key, key text unique, priority int, title text, body text,
   created real, sent real);
 create table if not exists events(ts real, text text);
@@ -38,6 +39,9 @@ def init():
     c = connect()
     c.execute("pragma journal_mode=wal")
     c.executescript(SCHEMA)
+    for col in ("round_id", "about"):   # databases made before the live screen existed
+        try: c.execute(f"alter table calls add column {col} text")
+        except sqlite3.OperationalError: pass
     c.close()
 
 @contextmanager
@@ -93,6 +97,10 @@ def midnight():
 
 def calls_today():
     return value("select count(*) from calls where ts>=?", midnight())
+
+def call_limit():
+    """The daily limit, plus any extra you allowed for today only with the round command."""
+    return CFG["limits"]["calls_per_day"] + get(f"extra:{midnight():.0f}", 0)
 
 def add_question(c, domain, text, source):
     text = " ".join(str(text).split())[:400]

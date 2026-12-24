@@ -1,5 +1,6 @@
 """Commands: python -m app <command>"""
-import argparse, secrets, time
+import argparse, secrets, shutil, time
+from urllib.parse import urlsplit
 from . import orchestrator, pinecone, store
 from .store import CFG, DOMAINS
 
@@ -10,12 +11,64 @@ def status():
     print(f"Run: {state}" + (f", ends {when(store.get('ends'))}" if store.get("ends") else ""))
     print("Orchestrator:", "on" if alive else "off (start it with: serve)")
     if (store.get("paused_until") or 0) > n: print("Waiting until", when(store.get("paused_until")))
-    print(f"Agent calls today: {store.calls_today()} of {CFG['limits']['calls_per_day']}")
+    print(f"Agent calls today: {store.calls_today()} of {store.call_limit()}")
     for d, x in DOMAINS.items():
         c = lambda t, s: store.value(f"select count(*) from {t} where domain=? and status=?", d, s)
         print(f"{x['name']:15} {c('rounds', 'done')} done, {c('rounds', 'running')} active, {c('rounds', 'failed')} failed | "
               f"{c('gaps', 'supported')} supported gaps | {c('questions', 'queued')} questions waiting" + (" | PAUSED" if store.get(f"paused:{d}") else ""))
     for e in store.rows("select * from events order by ts desc limit 5"): print(when(e["ts"]), e["text"][:140])
+
+DOING = {"research": ("Researcher", "is looking for the answer to"), "checker": ("Checker", "is trying to disprove this gap"),
+         "database": ("Database agent", "is summarising what was found for"), "answer": ("Database agent", "is answering another agent"),
+         "main": ("Main agent", "is reviewing progress and choosing the next questions"), "report": ("Main agent", "is writing the report")}
+
+def screen(width):
+    """One glance: who is working, on what, what just finished and what is next."""
+    n, L = time.time(), []
+    def line(text="", style=""):
+        text = "".join(ch for ch in text if ch.isprintable())   # stored text came from the web
+        text = text if len(text) < width else text[:width - 2] + "…"
+        L.append(f"\033[{style}m{text}\033[0m" if style else text)
+    name = lambda d: DOMAINS.get(d, {}).get("name", "")
+    on, wait = n - (store.get("heartbeat") or 0) < 30, store.get("paused_until") or 0
+    state = store.get("state", "not started") if on else "orchestrator is off"
+    line(f"AGENTS: {state}   ends {time.strftime('%d %b %H:%M', time.localtime(store.get('ends') or n))}   "
+         f"calls today {store.calls_today()}/{store.call_limit()}", "1")
+    line(); line("WORKING NOW", "1;32")
+    active = store.rows("select * from calls where seconds=0 and ts>=? order by ts", store.get("serving_since") or n) if on else []
+    for c in active:
+        who, what = DOING[c["role"]]
+        line(f"● {name(c['domain'])} {who} {what}  ({int(n - c['ts']) // 60}m {int(n - c['ts']) % 60:02}s)".replace("●  ", "● "), "36")
+        if c["about"]: line(f"    {c['about']}")
+        if c["role"] in ("research", "checker"):
+            pages = store.rows("select url from pages where round_id=? order by fetched desc", c["round_id"])
+            line(f"    read {len(pages)} pages, last: {urlsplit(pages[0]['url']).hostname}" if pages else "    searching the web", "2")
+    if not active:
+        line(f"  Waiting until {time.strftime('%H:%M', time.localtime(wait))} (usage or daily limit)" if wait > n else "  Nobody right now. The next round starts by itself.")
+    line(); line("JUST FINISHED", "1;33")
+    for r in store.rows("select r.*, q.text from rounds r join questions q on q.id=r.question_id where r.status!='running' order by finished desc limit 4"):
+        found = store.value("select count(*) from records where kind='finding' and round_id=?", r["id"])
+        gaps = store.value("select count(*) from gaps where round_id=?", r["id"])
+        line(f"{'✓' if r['status'] == 'done' else '✗'} {name(r['domain'])}: {found} findings, {gaps} new gaps" if r["status"] == "done" else f"✗ {name(r['domain'])}: failed")
+        line(f"    {r['text']}", "2")
+    line(); line("NEXT", "1;34")
+    last = {r["domain"]: r for r in store.rows("select domain, max(started) t, sum(status='running') busy from rounds group by domain")}
+    soon = sorted((max(orchestrator.next_round(last[d]["t"]), n) if d in last else 0, i, d) for i, d in enumerate(DOMAINS)
+                  if not store.get(f"paused:{d}") and not (d in last and last[d]["busy"]))
+    for t, _, d in soon[:4]:
+        q = store.one(orchestrator.NEXT_QUESTION, d)
+        if q: line(f"  {name(d)} ({'when an agent is free' if t <= n else 'about ' + time.strftime('%d %b %H:%M', time.localtime(t))}): {q['text']}")
+    g = {r["status"]: r["n"] for r in store.rows("select status, count(*) n from gaps group by status")}
+    line(); line(f"GAPS SO FAR: {g.get('supported', 0)} supported, {g.get('weak', 0)} weak, {g.get('rejected', 0)} rejected, "
+                 f"{g.get('candidate', 0) + g.get('thin', 0)} still being checked", "1")
+    return "\n".join(L)
+
+def watch():
+    try:
+        while True:
+            print("\033[2J\033[H" + screen(shutil.get_terminal_size().columns) + "\n\nCtrl+C closes this screen. The agents keep running.", flush=True)
+            time.sleep(3)
+    except KeyboardInterrupt: print()
 
 def main():
     p = argparse.ArgumentParser(prog="python -m app")
@@ -24,7 +77,7 @@ def main():
     s.add_parser("start", help="begin a run").add_argument("--days", type=float, default=CFG["run"]["days"])
     s.add_parser("extend", help="add days").add_argument("days", type=float)
     s.add_parser("resume", help="continue after stop, or unpause a domain").add_argument("domain", nargs="?", choices=list(DOMAINS))
-    for n, h in dict(stop="stop all agents now", status="show progress", report="write a report now", topic="show the ntfy topic", pinecone="connect Pinecone and send saved records").items(): s.add_parser(n, help=h)
+    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", report="write a report now", topic="show the ntfy topic", pinecone="connect Pinecone and send saved records").items(): s.add_parser(n, help=h)
     a = p.parse_args()
     store.init()
     if a.cmd == "serve": orchestrator.serve()
@@ -47,6 +100,8 @@ def main():
     elif a.cmd == "pinecone":
         try: print("Connected:", pinecone.setup()); print("Records sent:", pinecone.sync())
         except pinecone.PineconeError as e: raise SystemExit(str(e))
+    elif a.cmd == "watch": watch()
+    elif a.cmd == "round": orchestrator.round_now(); print("Every domain will run one round now. See it with: watch")
     elif a.cmd == "topic":
         f = store.HOME / "ntfy_topic"
         if not f.exists():

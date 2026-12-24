@@ -13,7 +13,7 @@ Run for 3 days (extendable to 7) and find market gaps in each domain. Every gap 
               Orchestrator (ordinary code)
      queue, schedule, limits, stop switch, recovery, ntfy
         |            |            |            |
-   Healthcare   Physical AI    Defense      Services      <- research agents
+   Healthcare   Physical AI    Defense     11 more...     <- research agents
         |            |            |            |
         +------------+-----+------+------------+
                            |
@@ -74,7 +74,7 @@ Defense covers public information and market needs only.
 
 | Limit | Value |
 |---|---|
-| Rounds | One per domain every 6 hours: up to 48 in 3 days, 112 in 7 |
+| Rounds | One per domain every 18 hours: about 4 per domain in 3 days, 9 in 7 |
 | Agents at once | 2, not counting the database agent when another agent asks it something |
 | Agent calls per day | 80, all agents together. Calls already running can go slightly over |
 | Per round | 20 minutes, 12 pages |
