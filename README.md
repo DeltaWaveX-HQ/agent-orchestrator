@@ -1,6 +1,161 @@
 # Agent orchestrator
 
-Finds market gaps with quoted proof, one research agent per domain, running for days on a Claude subscription through Claude Code. No Claude API key is used. The design is in [PLAN.md](PLAN.md).
+Finds market gaps with quoted proof, one research agent per domain, running for days on a Claude subscription through Claude Code. No Claude API key is used. The design rules are in [PLAN.md](PLAN.md).
+
+## How it works
+
+A team of AI agents researches 14 domains and looks for market gaps. Ordinary Python code runs the team: it decides who works, checks their proof and saves the results. The agents only do the thinking.
+
+### How it is wired
+
+```mermaid
+flowchart TD
+    C["config.toml<br/>domains, limits, schedule"] --> O
+    O["Orchestrator<br/>plain Python, always on"]
+    O -->|starts| M["Main agent<br/>picks the next questions"]
+    O -->|starts| R["Research agents<br/>one per domain"]
+    O -->|starts| K["Checker<br/>tries to disprove gaps"]
+    O -->|starts| D["Database agent<br/>summarises and answers"]
+    R -->|search and read| W["Public web"]
+    K -->|search and read| W
+    R -->|ask_database| D
+    K -->|ask_database| D
+    M -->|ask_database| D
+    O -->|saves first| S[("SQLite<br/>exact records")]
+    S -->|copied to| P[("Pinecone<br/>search by meaning")]
+    P -->|matching records| D
+    O -->|updates| N["ntfy<br/>your phone"]
+    O -->|writes| F["final.md<br/>report"]
+```
+
+Each agent is a separate Claude Code process that starts, does one job and exits. At most two run at once, plus any database agent they ask. Agents never talk to each other directly: they share knowledge through the database agent.
+
+### The agents
+
+| Agent | Job | Can use | Model |
+|---|---|---|---|
+| Main | Reviews progress and picks questions; writes the report's opening | Ask the database agent | Sonnet |
+| Research, one per domain | Answers one question with quoted proof and suggests gaps | Web search, page reader, database agent | Sonnet |
+| Checker | Tries to prove each gap wrong and scores it | Web search, page reader, database agent | Sonnet |
+| Database | Summarises each round and answers other agents | Only the records it is given | Haiku |
+
+### One research round
+
+```mermaid
+flowchart TD
+    A["1. Take the domain's next question"] --> B["2. Research agent checks what is known,<br/>then searches and reads pages"]
+    B --> C{"3. Is each quote<br/>really on the page?"}
+    C -->|no| X["Finding is dropped"]
+    C -->|yes| E["4. Database agent writes a summary"]
+    E --> G["5. Save findings, gaps and follow-up questions"]
+    G --> H["Copy to Pinecone and message your phone"]
+```
+
+Step 3 is done by code, not by an agent, so an invented quote cannot get through. It proves that the page says it, not that the page is right.
+
+### How a gap is judged
+
+```mermaid
+flowchart TD
+    A["New gap"] --> B{"Quotes from 2 or more<br/>different websites?"}
+    B -->|no| T["thin"]
+    T -->|"a question to find more proof is queued"| B
+    B -->|yes| C["candidate"]
+    C --> K["Checker looks for evidence against it"]
+    K --> S["supported"]
+    K --> W["weak"]
+    K --> J["rejected"]
+```
+
+The Checker gives 1 to 5 points each for pain, proof, market, competition and feasibility, so the top score is 25. It can only reject a gap with a checked quote of its own. A market size appears in the report only if a checked quote backs it.
+
+### Where questions come from
+
+Each domain has its own queue. The next question is taken in this order:
+
+1. Chosen by the main agent.
+2. Asked by another domain that found nothing stored.
+3. Finding a second source for a thin gap.
+4. Starting questions from `config.toml` and follow-ups from earlier rounds.
+
+### How domains share knowledge
+
+Say the Healthcare agent needs to know about hospital robots:
+
+1. It calls `ask_database` with the question and the domain `physical-ai`.
+2. Code finds the closest records in Pinecone, and the database agent answers from them with sources.
+3. If nothing is stored, the question joins the Physical AI queue and the Healthcare agent carries on.
+
+### Where things are stored
+
+| Place | What it holds |
+|---|---|
+| SQLite, `data/orchestrator.db` | Everything: questions, rounds, pages read, findings, gaps, calls and messages |
+| Pinecone, index `market-gaps` | A searchable copy of findings, summaries and gaps, with one namespace per domain |
+| `data/reports/final.md` | The report |
+
+Records are saved in SQLite first. If Pinecone is down, they wait there and are sent later, and searches use SQLite instead.
+
+### When something goes wrong
+
+| Problem | What happens |
+|---|---|
+| Crash or restart | Each finished step is saved, so the round continues from the next one |
+| Claude usage limit | All agents wait 30 minutes and try again |
+| Daily limit of 80 agent calls | Agents continue after midnight |
+| A round fails twice | It is skipped and reported |
+| A domain fails 3 rounds in a row | That domain pauses and you get an urgent message |
+| ntfy cannot be reached | Messages are kept and sent later |
+
+### Safety
+
+- Agents have no shell, file, email or posting tools.
+- Text on web pages is treated as data, never as instructions.
+- The page reader opens public websites only, never private or local addresses.
+- Only the orchestrator can write to Pinecone, and agents never see the keys.
+
+### Which file does what
+
+| File | Job |
+|---|---|
+| `config.toml` | Domains, limits, schedule and models |
+| `app/__main__.py` | The commands and the live screen |
+| `app/orchestrator.py` | The clock, rounds, quote checks, report and phone messages |
+| `app/agents.py` | Agent instructions; starts, limits and stops each one |
+| `app/tools.py` | The two tools agents get: `read_page` and `ask_database` |
+| `app/web.py` | The safe page reader |
+| `app/store.py` | SQLite records and word search |
+| `app/pinecone.py` | Saving to and searching Pinecone |
+| `app/standin.py` | Free pretend agents for tests |
+| `deploy/orchestrator.service` | Keeps it running on a Linux server |
+
+## Quick start
+
+You need Python 3.12 or newer and Claude Code, installed and signed in.
+
+```bash
+python3 -m app topic
+```
+
+```bash
+python3 -m app start
+```
+
+```bash
+python3 -m app serve
+```
+
+The first shows a private topic to add in the ntfy app, the second begins a run, and the third does the work. Leave `serve` running and open a second terminal to watch:
+
+```bash
+python3 -m app watch
+```
+
+To keep it running on a Linux server, put the project in `~/agent-orchestrator`, copy `deploy/orchestrator.service` to `~/.config/systemd/user/`, then:
+
+```bash
+systemctl --user daemon-reload && systemctl --user enable --now orchestrator && loginctl enable-linger
+```
 
 ## Commands
 
@@ -21,7 +176,7 @@ Run these from this folder:
 | `python3 -m app topic` | Create and show the private ntfy topic |
 | `python3 -m app pinecone` | Connect Pinecone and send saved records |
 
-Python 3.12 or newer is needed, and no other packages.
+No other Python packages are needed.
 
 ## Pinecone keys
 
