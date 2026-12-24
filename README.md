@@ -30,7 +30,43 @@ flowchart TD
 
 Each agent is a separate Claude Code process that starts, does one job and exits. At most two run at once, plus any database agent they ask. Agents never talk to each other directly: they share knowledge through the database agent.
 
-### The agents
+### The main orchestrator
+
+The orchestrator is the program that runs everything (`app/orchestrator.py`). It is ordinary code, not an AI, so an agent cannot talk it out of a limit. It checks every few seconds and:
+
+- **Starts agents** when a domain's next round is due, two at a time, longest wait first.
+- **Enforces limits** on daily calls, time per agent and pages per round.
+- **Checks proof** by comparing every quote with the page it came from.
+- **Saves everything** to SQLite, then Pinecone.
+- **Recovers** after a crash, restart or Claude usage limit.
+- **Reports** to your phone, and writes the final report when the run ends.
+
+The **main agent** is different: it is the AI team lead. Every 12 hours it reviews progress and suggests what each domain should research next. The orchestrator decides whether and when those questions run.
+
+### The research agents and their domains
+
+There are 14 research agents, one for each domain:
+
+| Domain | What its agent researches |
+|---|---|
+| **Healthcare** | Hospitals, clinics, diagnostics, patient care, health administration and health data. |
+| **Physical AI** | Robots, drones, autonomous machines, and the sensors, data and software they need in the real world. |
+| **Defense** | Public information on defense business needs: procurement, logistics, maintenance, training and cybersecurity. Never weapon design, targeting or classified material. |
+| **Service sector** | Service businesses: hospitality, home services, logistics, professional services and customer support. |
+| **Climate** | Climate tech: emissions measurement, energy, carbon markets, climate risk, adaptation and reporting rules. |
+| **Law** | Law firms, in-house legal teams, courts, compliance and access to justice. |
+| **Agriculture** | Farming, livestock, food supply, farm finance and rural services. |
+| **Media** | News, film, music, publishing, creators, advertising and content rights. |
+| **Space** | Commercial and civil space: satellites, launch, ground systems, Earth observation data and space safety. Never weapons. |
+| **Logistics** | Freight, warehousing, last-mile delivery, ports, customs and supply chain visibility. |
+| **Enterprise and SaaS** | Business software: AI adoption, integration, security, data, finance, HR and IT operations. |
+| **Edtech** | Schools, universities, workforce training, tutoring, assessment and education administration. |
+| **Manufacturing** | Factories: quality, maintenance, planning, skills, safety and supplier management. |
+| **Fintech** | Banking, lending, payments, insurance, fraud, compliance and financial AI governance. Market needs only, never investment advice. |
+
+Each domain gets one round every 18 hours. To add or change one, edit its `[domains.x]` block in [config.toml](config.toml).
+
+### All agent types
 
 | Agent | Job | Can use | Model |
 |---|---|---|---|
