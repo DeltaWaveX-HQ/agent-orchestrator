@@ -2,13 +2,13 @@
 import fcntl, json, re, time, unicodedata, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
-from . import agents, pinecone, store
+from . import agents, chroma, store
 from .store import CFG, DOMAINS
 
 HOUR = 3600
 LIM = CFG["limits"]
-NEXT_QUESTION = ("select id,text from questions where domain=? and status='queued' order by case when source='main' then 0 "
-                 "when source like 'asked by%' then 1 when source='proof' then 2 else 3 end, id limit 1")
+QUEUE = ("select id,text,searched from questions where domain=? and status='queued' order by case when source='main' then 0 "
+         "when source like 'asked by%' then 1 when source='proof' then 2 when source='reader' then 4 else 3 end, id limit ?")
 
 # ---------- checking proof ----------
 
@@ -18,8 +18,10 @@ def plain(s):
 
 def verified(round_id, findings):
     """Keep only findings whose quote really is on the page the agent opened."""
-    pages = {p["url"]: plain(p["text"]) for p in store.rows("select url,text from pages where round_id=?", round_id)}
-    return [len(plain(f["quote"])) >= 25 and plain(f["quote"]) in pages.get(f["url"].strip(), "") for f in findings]
+    urls = [f["url"].strip() for f in findings]
+    pages = store.rows(f"select url,text from pages where round_id=? or (round_id='reader' and url in ({','.join('?' * len(urls))}))", round_id, *urls)
+    pages = [(p["url"], plain(p["text"])) for p in pages]
+    return [len(plain(f["quote"])) >= 25 and any(u == url and plain(f["quote"]) in text for u, text in pages) for f, url in zip(findings, urls)]
 
 def site(url):
     p = (urlsplit(url).hostname or "").lower().split(".")
@@ -40,7 +42,8 @@ def research_round(rid):
         known = store.rows("select id,title from gaps where domain=? and status!='rejected' order by id desc limit 30", d)
         no = [g["title"] for g in store.rows("select title from gaps where domain=? and status='rejected' limit 30", d)]
         out = agents.run("research", {"domain": DOMAINS[d]["name"], "scope": DOMAINS[d]["scope"], "question": q["text"],
-                                      "known_gaps": known, "already_rejected": no}, d, rid)
+                                      "known_gaps": known, "already_rejected": no,
+                                      "collected_notes": [{k: n[k] for k in ("claim", "quote", "url")} for n in reader.offer(rid, d, q)]}, d, rid)
         r["research"] = json.dumps(out)
         store.run("update rounds set research=? where id=?", r["research"], rid)
     out = json.loads(r["research"])
@@ -81,6 +84,7 @@ def save_round(rid, d, q, out, good, summary):
                           (d, g["title"][:200], json.dumps(body), "candidate" if enough else "thin", rid, now))
                 new += 1
             if not enough: store.add_question(c, d, f"Find a second, independent source for this need: {g['title']}", "proof")
+        reader.settle(c, rid, [f for f, ok in zip(out["findings"], good) if ok])
         for text in out["next_questions"][:3]: store.add_question(c, d, text, "follow-up")
         store.add_record(c, f"summary-{rid}", "round_summary", d, rid, q["text"], summary["summary"])
         c.execute("update rounds set status='done',finished=?,checked=? where id=?", (now, json.dumps({"kept": len(keys), "dropped": dropped}), rid))
@@ -99,6 +103,7 @@ def round_failed(rid, why):
             return
         c.execute("update rounds set attempts=?,status='failed',finished=?,error=? where id=?", (tries, time.time(), why, rid))
         c.execute("update questions set status='failed' where id=?", (r["question_id"],))
+        reader.give_back(c, rid)
         fails = json.loads((c.execute("select v from settings where k=?", (f"fails:{d}",)).fetchone() or ["0"])[0]) + 1
         store.put(f"fails:{d}", fails, c)
         store.notice(f"failed-{rid}", f"{DOMAINS[d]['name']}: round skipped", why, 3, c)
@@ -190,6 +195,7 @@ def digest(slot):
     lines = [f"{x['name']}: {n('select count(*) from rounds where domain=? and status=?', d, 'done')} rounds, "
              f"{n('select count(*) from gaps where domain=? and status=?', d, 'supported')} supported gaps"
              + (" (paused)" if store.get(f"paused:{d}") else "") for d, x in DOMAINS.items()]
+    if CFG["reader"]["on"]: lines.append(f"Reader: {reader.summary()}")
     lines += [f"Agent calls today: {store.calls_today()} of {store.call_limit()}", store.get("review_note", "")]
     store.notice(f"digest-{slot}", "Progress update", "\n".join(filter(None, lines)), 3)
 
@@ -203,11 +209,10 @@ def send_notices():
         store.run("update notices set sent=? where id=?", time.time(), m["id"])
 
 def send_records():
-    if not pinecone.on() or not store.value("select count(*) from records where synced is null"): return
-    try: pinecone.sync()
-    except pinecone.PineconeError as e:
-        store.event(str(e))
-        store.notice(f"pinecone-{store.midnight():.0f}", "Pinecone is not saving", "Records are safe on this machine and will be sent later. " + str(e)[:200], 4)
+    if not chroma.on() or not store.value("select count(*) from records where in_chroma is null"): return
+    try: chroma.sync()
+    except chroma.ChromaError as e:
+        store.notice(f"chroma-{store.midnight():.0f}", "ChromaDB is not saving", "Records are safe in the main database and will be added later. " + str(e)[:200], 4)
 
 def next_round(last):
     """When a domain that last started at this time is due again. The round command makes every domain due once."""
@@ -274,7 +279,7 @@ class Orchestrator:
         with store.tx() as c:
             last = c.execute("select max(started), sum(status='running'), count(*) from rounds where domain=?", (d,)).fetchone()
             if last[1] or (last[0] and now < next_round(last[0])): return
-            q = c.execute(NEXT_QUESTION, (d,)).fetchone()
+            q = c.execute(QUEUE, (d, 1)).fetchone()
             if not q: return
             rid = f"{d}-{last[2] + 1}"
             c.execute("insert into rounds(id,domain,question_id,started) values(?,?,?,?)", (rid, d, q[0], now))
@@ -313,3 +318,5 @@ def serve(until_finished=False):
         store.put("heartbeat", time.time())
         if until_finished and store.get("state") == "finished" and not o.busy: send_records(); send_notices(); return
         time.sleep(CFG["run"].get("tick_seconds", 3))
+
+from . import reader   # last, because the reader uses the checks above

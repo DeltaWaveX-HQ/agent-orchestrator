@@ -20,7 +20,7 @@ Run for 3 days (extendable to 7) and find market gaps in each domain. Every gap 
                     Database agent
              (summarises, answers questions)
                     |              |
-                Pinecone         SQLite
+                ChromaDB         SQLite
             (search by meaning) (exact records)
 ```
 
@@ -41,7 +41,7 @@ Each agent is a separate Claude Code process on the user's subscription. **Code,
 2. The research agent asks the database agent what is known, searches the web and reads pages.
 3. Code checks that each quote is really on the page. Findings that fail are dropped.
 4. The database agent writes a summary.
-5. Code saves everything to SQLite, then Pinecone, and queues a phone message.
+5. Code saves everything to SQLite, then ChromaDB, and queues a phone message.
 
 Each step is saved. After a crash or reboot, work resumes from the last finished step.
 
@@ -91,7 +91,7 @@ The agents share the plan's usage limits with the user's own Claude use.
 | Each round ends | Low (silent) |
 | A gap passes the Checker | Normal |
 | Every 6 hours: progress by domain | Normal |
-| Daily limit, or Pinecone not saving | High |
+| Daily limit, or ChromaDB not saving | High |
 | A domain pauses, or Claude needs a sign-in | Urgent |
 | Run finished, with the top gaps | High |
 
@@ -102,7 +102,7 @@ ntfy topics are readable by anyone who knows the name, so the run has its own lo
 - Agents have no shell, file, email or posting tools.
 - Web pages are untrusted: text in them is data, never instructions.
 - The page reader opens public addresses only and never signs in.
-- Agents cannot write to Pinecone; only the orchestrator can.
+- Agents cannot write to ChromaDB; only the orchestrator can.
 - Keys live in the Mac keychain, or in private files on the server.
 
 ## Files
@@ -115,7 +115,8 @@ app/agents.py        runs one agent with its tools and limits
 app/tools.py         read_page and ask_database
 app/web.py           safe page reader
 app/store.py         SQLite records and local search
-app/pinecone.py      Pinecone saving and search
+app/chroma.py        ChromaDB saving and search
+app/reader.py        24/7 open-model reader
 app/standin.py       free stand-in agents
 deploy/              Oracle service
 tests/               limits, recovery, bad pages, bad quotes

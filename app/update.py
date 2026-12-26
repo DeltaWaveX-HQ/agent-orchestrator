@@ -6,6 +6,7 @@ from . import store
 
 ROOT, CFG = store.ROOT, store.CFG["update"]
 SERVICE = "orchestrator"
+HELPERS = ("chroma", "reader")   # they run code from the same folder
 KEEP = {"data", ".venv", ".git", "__pycache__", ".pytest_cache", "graphify-out"}   # an update may never contain these
 TEST_TOOLS = ("pytest", "pytest-xdist", "execnet", "iniconfig", "packaging", "pluggy", "pygments")
 
@@ -79,12 +80,12 @@ def review(commit, changed, local, record):
     say(visible(log.decode("utf-8", "replace")))
     for name, (old, new) in changed.items(): say(f"  {'added  ' if old is None else 'deleted' if new is None else 'changed'}  {visible(name)}")
     if local: say("\nEdited on this machine, and the edits will be replaced: " + ", ".join(map(visible, local)))
-    if "deploy/orchestrator.service" in changed: say("\nThe service file changed. It is not applied automatically; copy it by hand if you want it.")
+    if any(n.startswith("deploy/") for n in changed): say("\nA file in deploy/ changed. It is not applied automatically; copy it by hand if you want it.")
     input("\nPress Enter to read every changed line (q closes the reader): ")
     text = describe(changed)
     if sys.stdout.isatty() and shutil.which("less"): subprocess.run(["less"], input=text.encode(), env=os.environ | {"LESSSECURE": "1"})
     else: say(text)
-    say("This code will run with access to your Claude login and Pinecone key.")
+    say("This code will run with access to your Claude login.")
     if input("Type yes to test and install it: ").strip().lower() != "yes": raise Stop("Cancelled. Nothing changed.")
 
 def test_tools():
@@ -131,9 +132,9 @@ def copy_db(a, b):
     finally: src.close(); dst.close()
     os.chmod(b, 0o600)
 
-def service(*a, must=True):
+def service(*a, must=True, names=(SERVICE,)):
     env = {"XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"} | os.environ
-    r = subprocess.run(["systemctl", "--user", *a, SERVICE], env=env, capture_output=True, text=True)
+    r = subprocess.run(["systemctl", "--user", *a, *names], env=env, capture_output=True, text=True)
     if must and r.returncode: raise Stop("The service did not respond: " + r.stderr[-300:])
     return r.stdout.strip()
 
@@ -185,6 +186,7 @@ def install(commit, files, changed):
                        f"PROBLEM: the old version was put back but is not running. A copy is in {saved}.")
         remember(commit, files)
     finally:
+        service("try-restart", must=False, names=HELPERS)   # whichever version is now in place
         for s, h in before.items(): signal.signal(s, h)
 
 def remember(commit, files):

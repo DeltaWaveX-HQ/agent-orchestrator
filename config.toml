@@ -37,10 +37,20 @@ repo = "https://github.com/DeltaWaveX-HQ/agent-orchestrator.git"
 branch = "main"
 healthy_seconds = 15       # a new version must run this long, or the old one comes back
 
-[pinecone]
-api = "https://api.pinecone.io"
-index = "market-gaps"
-min_match = 0.2            # ignore stored records less related than this
+[chroma]                   # search by meaning, free, on this machine only
+on = true
+url = "http://127.0.0.1:18090"
+min_match = 0.3            # ignore stored records less related than this
+
+[reader]                   # the 24/7 open model that collects quotes for Claude to check
+on = true
+model = "http://127.0.0.1:18080"
+search = "http://127.0.0.1:18100"
+pages_per_day = 400        # about what one day allows
+pages_per_question = 5
+page_characters = 16000    # longer pages are shortened to the parts that match the question
+notes_per_round = 20       # notes given to Claude in one research round
+min_free_gb = 1.5          # stop reading while the machine has less free memory than this
 
 [domains.healthcare]
 name = "Healthcare"

@@ -1,7 +1,7 @@
 """Commands: python -m app <command>"""
 import argparse, secrets, shutil, time
 from urllib.parse import urlsplit
-from . import orchestrator, pinecone, store
+from . import chroma, orchestrator, reader, store
 from .store import CFG, DOMAINS
 
 def status():
@@ -16,6 +16,7 @@ def status():
         c = lambda t, s: store.value(f"select count(*) from {t} where domain=? and status=?", d, s)
         print(f"{x['name']:15} {c('rounds', 'done')} done, {c('rounds', 'running')} active, {c('rounds', 'failed')} failed | "
               f"{c('gaps', 'supported')} supported gaps | {c('questions', 'queued')} questions waiting" + (" | PAUSED" if store.get(f"paused:{d}") else ""))
+    if CFG["reader"]["on"]: print("Reader:", reader.summary())
     for e in store.rows("select * from events order by ts desc limit 5"): print(when(e["ts"]), e["text"][:140])
 
 DOING = {"research": ("Researcher", "is looking for the answer to"), "checker": ("Checker", "is trying to disprove this gap"),
@@ -45,6 +46,15 @@ def screen(width):
             line(f"    read {len(pages)} pages, last: {urlsplit(pages[0]['url']).hostname}" if pages else "    searching the web", "2")
     if not active:
         line(f"  Waiting until {time.strftime('%H:%M', time.localtime(wait))} (usage or daily limit)" if wait > n else "  Nobody right now. The next round starts by itself.")
+    if CFG["reader"]["on"]:
+        line(); line("READER (open model, works day and night)", "1;35")
+        r = store.get("reader") or {}
+        if n - r.get("since", 0) > 1500: line("  Not running")
+        elif r["what"] == "waiting": line(f"  Waiting: {r['about']}")
+        else:
+            line(f"● {name(r['domain'])}: {r['what']}  ({int(n - r['since']) // 60}m {int(n - r['since']) % 60:02}s)", "36"); line(f"    {r['about']}")
+        line(f"  {reader.summary()}", "2")
+        for x in store.rows("select domain, claim from notes order by id desc limit 2"): line(f"    {name(x['domain'])}: {x['claim']}", "2")
     line(); line("JUST FINISHED", "1;33")
     for r in store.rows("select r.*, q.text from rounds r join questions q on q.id=r.question_id where r.status!='running' order by finished desc limit 4"):
         found = store.value("select count(*) from records where kind='finding' and round_id=?", r["id"])
@@ -56,7 +66,7 @@ def screen(width):
     soon = sorted((max(orchestrator.next_round(last[d]["t"]), n) if d in last else 0, i, d) for i, d in enumerate(DOMAINS)
                   if not store.get(f"paused:{d}") and not (d in last and last[d]["busy"]))
     for t, _, d in soon[:4]:
-        q = store.one(orchestrator.NEXT_QUESTION, d)
+        q = store.one(orchestrator.QUEUE, d, 1)
         if q: line(f"  {name(d)} ({'when an agent is free' if t <= n else 'about ' + time.strftime('%d %b %H:%M', time.localtime(t))}): {q['text']}")
     g = {r["status"]: r["n"] for r in store.rows("select status, count(*) n from gaps group by status")}
     line(); line(f"GAPS SO FAR: {g.get('supported', 0)} supported, {g.get('weak', 0)} weak, {g.get('rejected', 0)} rejected, "
@@ -77,7 +87,8 @@ def main():
     s.add_parser("start", help="begin a run").add_argument("--days", type=float, default=CFG["run"]["days"])
     s.add_parser("extend", help="add days").add_argument("days", type=float)
     s.add_parser("resume", help="continue after stop, or unpause a domain").add_argument("domain", nargs="?", choices=list(DOMAINS))
-    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", update="review and install the newest version from GitHub", report="write a report now", topic="show the ntfy topic", pinecone="connect Pinecone and send saved records").items(): s.add_parser(n, help=h)
+    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", update="review and install the newest version from GitHub", report="write a report now", topic="show the ntfy topic", read="run the 24/7 reader", notes="show the newest collected notes", chroma="add saved records to ChromaDB").items(): s.add_parser(n, help=h)
+    s.add_parser("reader", help="switch the reader on or off").add_argument("switch", choices=["on", "off"])
     a = p.parse_args()
     store.init()
     if a.cmd == "serve": orchestrator.serve()
@@ -97,9 +108,14 @@ def main():
         if store.get("state") == "finished": store.put("state", "running")
         status()
     elif a.cmd == "report": orchestrator.write_report(); print(store.HOME / "reports" / "final.md")
-    elif a.cmd == "pinecone":
-        try: print("Connected:", pinecone.setup()); print("Records sent:", pinecone.sync())
-        except pinecone.PineconeError as e: raise SystemExit(str(e))
+    elif a.cmd == "read": reader.serve()
+    elif a.cmd == "reader": store.put("reader_off", a.switch == "off"); print(f"The reader is {a.switch}." + (" It finishes its current page first." if a.switch == "off" else ""))
+    elif a.cmd == "notes":
+        for x in store.rows("select * from notes order by id desc limit 20"):
+            print("".join(ch for ch in f"[{x['status']}] {DOMAINS.get(x['domain'], {}).get('name', '')}: {x['claim']} | \"{x['quote']}\" | {x['url']}" if ch.isprintable()) + "\n")
+    elif a.cmd == "chroma":
+        try: print("Records added:", chroma.sync(), "| in ChromaDB now:", len(chroma.call("ids", name=chroma.RECORDS)["ids"]))
+        except chroma.ChromaError as e: raise SystemExit(str(e))
     elif a.cmd == "watch": watch()
     elif a.cmd == "update":
         from . import update

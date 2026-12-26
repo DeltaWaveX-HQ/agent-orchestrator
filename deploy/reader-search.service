@@ -1,0 +1,19 @@
+# User service for the server: ~/.config/systemd/user/reader-search.service
+[Unit]
+Description=SearXNG web search for the reader
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/reader/searxng
+Environment=SEARXNG_SETTINGS_PATH=%h/reader/search.yml
+ExecStart=%h/reader/search-env/bin/python -m searx.webapp
+Restart=always
+RestartSec=10
+MemoryMax=1G
+Nice=10
+CPUWeight=20
+OOMScoreAdjust=800
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

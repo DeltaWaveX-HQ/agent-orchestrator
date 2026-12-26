@@ -1,6 +1,7 @@
 """Runs the real orchestrator in its own process with free stand-in agents."""
 import http.server, json, os, re, signal, sqlite3, subprocess, sys, threading, time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -10,7 +11,7 @@ class Lab:
         self.home = tmp / "data"; self.home.mkdir()
         head, *domains = re.split(r"(?m)^(?=\[domains\.)", (ROOT / "config.toml").read_text())
         t = head + "".join(domains[:4])                                                            # four keep the tests quick
-        base = dict(runner='"standin"', every_hours=0.0003, review_every_hours=0.002, digest_every_hours=0.001, tick_seconds=0.1)
+        base = dict(runner='"standin"', every_hours=0.0003, review_every_hours=0.002, digest_every_hours=0.001, tick_seconds=0.1, url='"http://127.0.0.1:9"', model='"http://127.0.0.1:9"', search='"http://127.0.0.1:9"')
         t = t.replace("[run]", "[run]\nspeed = 0.01\ntick_seconds = 0.1")
         for k, v in (base | change).items(): t = re.sub(rf"(?m)^{k} = \S+", f"{k} = {v}", t)
         (tmp / "config.toml").write_text(t)
@@ -144,32 +145,110 @@ def test_ntfy_sends_once_and_retries(lab):
     assert len(got) == l.n("select count(*) from notices") and got[0]["title"] == "Research started"
     s.shutdown()
 
-def test_pinecone_saves_searches_and_survives_outage(lab):
-    docs, down, made = {}, [False], []
-    class H(http.server.BaseHTTPRequestHandler):
-        def reply(self, body, code=200):
-            self.send_response(code); self.end_headers(); self.wfile.write(json.dumps(body).encode())
-        def do_GET(self):
-            self.reply({"indexes": []} if self.path == "/indexes" else {"host": f"http://127.0.0.1:{s.server_port}", "status": {"ready": True}})
-        def do_POST(self):
-            b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if self.path == "/indexes": made.append(b); return self.reply({}, 201)
-            if down[0]: return self.reply({}, 503)
-            space = docs.setdefault(self.path.split("/")[2], {})
-            if self.path.endswith("upsert"): space.update({d["_id"]: d for d in b["documents"]}); return self.reply({})
-            self.reply({"matches": [{"_id": k, "_score": 0.9} for k in list(space)[:b["top_k"]]]})
-        def log_message(self, *a): pass
-    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=s.serve_forever, daemon=True).start()
-    l = lab(every_hours=5, api=f'"http://127.0.0.1:{s.server_port}"'); (l.home / "pinecone_write_key").write_text("test")
-    assert "Connected" in l.cli("pinecone") and made[0]["schema"]["fields"]["text"]["embed"]
-    down[0] = True; l.cli("start"); l.serve(); l.wait(DONE, 4)
-    l.wait("select count(*) from notices where key like 'pinecone-%'")                             # outage reported, research continued
-    assert l.n("select count(*) from records where synced is not null") == 0
-    down[0] = False; l.wait("select count(*)=0 from records where synced is null", 1, 30)
-    assert sum(map(len, docs.values())) == l.n("select count(*) from records") and len(docs) == 4
+class Helpers:
+    """Pretend ChromaDB, search tool and open model on one local port."""
+    def __init__(self):
+        self.boxes, self.down, self.asked, self.say = {"records": {}, "notes": {}}, False, [], None
+        me = self
+        class H(http.server.BaseHTTPRequestHandler):
+            def reply(self, body, code=200): self.send_response(code); self.end_headers(); self.wfile.write(json.dumps(body).encode())
+            def do_GET(self):                                                                       # search
+                q = parse_qs(urlsplit(self.path).query)["q"][0]
+                self.reply({"results": [{"url": f"https://site{n}.example/p{len(me.asked)}", "title": q} for n in range(3)] + [{"url": "https://dictionary.example/do", "title": "Do: meaning"}] + [{"url": "https://site9.example/a.pdf"}, {"url": "ftp://bad"}], "unresponsive_engines": []})
+                me.asked.append(self.path)
+            def do_POST(self):
+                b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if me.down: return self.reply({}, 503)
+                if "messages" in b: return self.reply({"choices": [{"message": {"content": json.dumps(me.say(b))}}]})
+                box = me.boxes[b["name"]]
+                if self.path == "/save": box.update({i["id"]: i for i in b["items"]}); return self.reply({"saved": len(b["items"])})
+                if self.path == "/ids": return self.reply({"ids": list(box)})
+                self.reply({"found": [[k, 0.9] for k, i in box.items() if b["domain"] in ("", i["about"]["domain"])][:b["limit"]]})
+            def log_message(self, *a): pass
+        self.s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=self.s.serve_forever, daemon=True).start()
+        self.url = f'"http://127.0.0.1:{self.s.server_port}"'
+
+@pytest.fixture
+def helpers():
+    h = Helpers(); yield h; h.s.shutdown()
+
+def test_chroma_saves_searches_and_survives_outage(lab, helpers):
+    h = helpers; h.down = True
+    l = lab(every_hours=5, url=h.url); l.cli("start"); l.serve(); l.wait(DONE, 4)
+    l.wait("select count(*) from notices where key like 'chroma-%'")                               # outage reported, research continued
+    assert l.n("select count(*) from records where in_chroma is not null") == 0
+    h.down = False; l.wait("select count(*)=0 from records where in_chroma is null", 1, 30)
+    assert len(h.boxes["records"]) == l.n("select count(*) from records") and "in ChromaDB now" in l.cli("chroma")
     r = subprocess.run([sys.executable, "-c", "from app import store; print(len(store.search('operators lose time', 'defense')))"], env=l.env, capture_output=True, text=True)
     assert int(r.stdout) > 0, r.stderr
-    s.shutdown()
+
+READ = """
+import json, sys
+from app import reader, store, web
+store.init(); web.read = lambda url: (_ for _ in ()).throw(web.PageError("no")) if "site1" in url else "Intro.\\n" + "Clinics spend 14 hours a week on forms, says " + url + ".\\n" + "x" * 300
+for _ in range(int(sys.argv[1])):
+    try: reader.step()
+    except reader.Wait as e: print("WAIT", e); break
+"""
+
+def test_reader_collects_and_claude_decides(lab, helpers):
+    def say(b):
+        text = b["messages"][1]["content"]
+        if text.startswith("{"): return {"questions": ["Which brand new question did the reader think of?"]}
+        url = re.search(r"says (\S+)\.\n", text)[1]
+        return {"findings": [{"claim": "Forms take time", "quote": f"Clinics spend 14 hours a week on forms, says {url}."},
+                             {"claim": "Invented", "quote": "This sentence was invented by the model and is nowhere on the page."}]}
+    h = helpers; h.say = say
+    l = lab(every_hours=5, url=h.url, model=h.url, search=h.url)
+    go = lambda n: subprocess.run([sys.executable, "-c", READ, str(n)], env=l.env, capture_output=True, text=True, timeout=60)
+    assert "WAIT The run is stopped" in go(1).stdout                                               # nothing before a run starts
+    l.cli("start"); r = go(16); assert r.returncode == 0, r.stderr
+    assert l.n("select count(distinct domain) from links") == 4                                    # every domain's first question comes first
+    assert l.n("select count(*) from links where url like '%.pdf' or url like 'ftp%' or url like '%dictionary%'") == 0
+    assert l.n("select count(*) from links where status='failed'") > 0                             # an unreadable page is skipped
+    assert l.n("select count(*) from notes") == l.n("select count(*) from links where status='read'") == len(h.boxes["notes"]) > 0
+    assert l.n("select count(*) from notes where quote like '%invented%'") == 0                    # a made-up quote never becomes a note
+    assert l.n("select count(*) from records") == 0                                                # and no note is evidence yet
+    assert "notes so far" in l.cli("status") and "Forms take time" in l.cli("notes")
+    l.cli("reader", "off"); assert "WAIT Switched off" in go(1).stdout; l.cli("reader", "on")
+    waiting = l.n("select count(*) from notes"); l.serve(); l.wait(DONE, 4)
+    assert l.n("select count(*) from notes where status='offered'") == 0
+    kept, dropped = l.n("select count(*) from notes where status='kept'"), l.n("select count(*) from notes where status='dropped'")
+    assert kept == 4 and kept + dropped == waiting                                                 # the stand-in uses one note per round
+    assert l.n("select count(*) from records where kind='finding' and quote like 'Clinics spend 14 hours%'") == 4
+
+def test_reader_thinks_of_questions_and_waits_for_the_model(lab, helpers):
+    h = helpers; h.say = lambda b: {"questions": ["Which brand new question did the reader think of?"]} if b["messages"][1]["content"].startswith("{") else {"findings": []}
+    l = lab(url=h.url, model=h.url, search=h.url); l.cli("start")
+    l.q("select 1"); c = sqlite3.connect(l.home / "orchestrator.db"); c.execute("update questions set status='done'"); c.commit(); c.close()
+    go = lambda n: subprocess.run([sys.executable, "-c", READ, str(n)], env=l.env, capture_output=True, text=True, timeout=60)
+    go(1); assert l.n("select count(*) from questions where source='reader' and status='queued'") == 1
+    go(1); h.down = True; out = go(3).stdout
+    assert "WAIT The model is loading" in out and l.n("select count(*) from links where status='read'") == 0
+    h.down = False; go(3); assert l.n("select count(*) from links where status='read'") > 0        # nothing was lost
+
+def test_failed_round_gives_notes_back(lab):
+    l = lab(); l.cli("start")
+    r = subprocess.run([sys.executable, "-c", """
+from app import orchestrator, reader, store
+store.run("insert into rounds(id,domain,question_id,started,attempts) values('r-1','defense',1,1,1)")
+store.run("insert into notes(key,domain,question_id,claim,quote,url,created) values('k','defense',1,'c','q','u',1)")
+q = store.one("select * from questions where id=1")
+assert len(reader.offer("r-1", "defense", q)) == 1 and reader.offer("r-2", "defense", q) == [] and len(reader.offer("r-1", "defense", q)) == 1
+orchestrator.round_failed("r-1", "test")
+assert store.value("select status from notes") == "new"
+"""], env=l.env, capture_output=True, text=True); assert r.returncode == 0, r.stderr
+
+def test_search_uses_key_words():
+    from app import reader
+    assert reader.key_words("Do audits or surveys show that clinics lose money? The search limit was hit.") == ["audits", "surveys", "show", "clinics", "lose", "money"]
+    assert reader.key_words("Find a second, independent source for this need: Cheaper F-35 parts") == ["Cheaper", "F-35", "parts"]
+
+def test_long_pages_keep_the_useful_parts():
+    from app import reader
+    text = "\n".join(["Filler about nothing at all. " * 20] * 200 + ["Nurses lose 14% of billing hours to paper forms."] + ["More filler text here. " * 20] * 200)
+    short = reader.shorten(text, "How many billing hours do nurses lose to forms?")
+    assert "Nurses lose 14%" in short and len(short) <= reader.R["page_characters"] * 1.01
 
 @pytest.mark.parametrize("url", ["http://127.0.0.1/", "http://169.254.169.254/opc/v2/instance/", "http://[::1]/", "http://10.0.0.1/",
     "http://localhost/", "http://[::ffff:127.0.0.1]/", "file:///etc/passwd", "https://example.com:8080/", "http://2130706433/", "http://a@example.com/"])

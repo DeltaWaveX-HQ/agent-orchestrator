@@ -1,0 +1,19 @@
+# User service for the server: ~/.config/systemd/user/chroma.service
+[Unit]
+Description=ChromaDB, search by meaning
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/agent-orchestrator
+Environment=ANONYMIZED_TELEMETRY=False
+ExecStart=%h/reader/vectors-env/bin/python -m app.chroma
+Restart=always
+RestartSec=10
+MemoryMax=1500M
+Nice=5
+CPUWeight=50
+OOMScoreAdjust=500
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

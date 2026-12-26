@@ -31,6 +31,9 @@ PROMPTS = {
         "ask_database to learn what is already known; use it again whenever another domain may have useful facts. Then search "
         "the web and open the best pages with read_page. Prefer primary sources: official statistics, audits, surveys, filings, "
         "research and buyers' own words, over marketing pages." + QUOTES +
+        " collected_notes: quotes a helper program found on pages it read. Nobody has reviewed them, and their claims are often "
+        "overstated. Judge each one. To use a note, add it to findings with its quote and url unchanged and your own claim that says "
+        "only what the quote proves. You do not need to open its page again. Leave out weak or unrelated notes."
         " gaps: real openings for a product or service. evidence lists the positions (from 0) of findings that prove the "
         "problem; aim for two or more from different organisations. If a gap matches one in known_gaps, set existing_id to its "
         "id, otherwise 0. market: size or spending with its year, only if a finding proves it; market_evidence is that "

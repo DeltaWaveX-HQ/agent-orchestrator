@@ -18,6 +18,7 @@ def main(role, domain, round_id):
             store.run("insert or ignore into pages values(?,?,?,?)", round_id, u, f"Intro text.\n{q}\nMore text.", time.time())
         findings = [dict(claim=f"Claim {n}", quote=q, url=u, published="2026") for n, (q, u) in enumerate(zip(quotes, urls))]
     if role == "research":
+        for n in data.get("collected_notes", [])[:1]: findings.append(n | {"claim": "Checked note", "published": ""})
         other = next((d for d in store.DOMAINS if d != domain), domain)
         tools.ask_database(domain, round_id, f"What does {other} know about {tag}?", other)
         findings.append(dict(claim="Made up", quote="This sentence is not on the page at all, so it must be dropped.", url=urls[0], published=""))

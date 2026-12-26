@@ -39,7 +39,7 @@ class Server:
             t = re.sub(r'(?m)^runner = \S+', 'runner = "standin"', head + "".join(domains[:2]))
             t = re.sub(r'(?m)^repo = \S+', f'repo = "{self.repo}"', re.sub(r'(?m)^healthy_seconds = \S+', 'healthy_seconds = 1', t))
             (d / "config.toml").write_text(t)
-        self.home.mkdir(); (self.home / "pinecone_write_key").write_text("private")
+        self.home.mkdir(); (self.home / "ntfy_topic").write_text("private")
         self.git("init", "-q", "-b", "main"); self.push("first")
         (tmp / "bin").mkdir(); f = tmp / "bin/systemctl"
         f.write_text(FAKE % (sys.executable, str(self.live), str(tmp / "pid"))); f.chmod(0o755)
@@ -81,7 +81,7 @@ def test_update_installs_only_after_yes_and_keeps_the_run(server):
     out = s.update("", "yes")
     assert "is live" in out and "1 passed" in out, out
     assert "NEW VERSION" in (s.live / "app/orchestrator.py").read_text() and not (s.live / "deploy/orchestrator.service").exists()
-    assert (s.home / "pinecone_write_key").read_text() == "private" and s.systemctl("is-active") == "active"
+    assert (s.home / "ntfy_topic").read_text() == "private" and s.systemctl("is-active") == "active"
     end = time.time() + 20
     while s.value("select count(*) from rounds where domain='extra' and status='done'") != "1" and time.time() < end: time.sleep(0.3)
     assert s.value("select count(*) from rounds") == "3"                                           # old rounds kept, new domain joined
@@ -106,7 +106,7 @@ def test_version_that_does_not_start_is_undone(server):
 
 def test_update_cannot_touch_private_data(server):
     s = server
-    (s.repo / "data").mkdir(); (s.repo / "data/pinecone_write_key").write_text("stolen"); s.git("add", "-f", "data"); s.push("sneaky")
-    assert "Refused" in s.update("", "yes") and (s.home / "pinecone_write_key").read_text() == "private"
+    (s.repo / "data").mkdir(); (s.repo / "data/ntfy_topic").write_text("stolen"); s.git("add", "-f", "data"); s.push("sneaky")
+    assert "Refused" in s.update("", "yes") and (s.home / "ntfy_topic").read_text() == "private"
     s.git("rm", "-rqf", "data"); (s.repo / "app/link.py").symlink_to("/etc/passwd"); s.push("link")
     assert "Refused" in s.update("", "yes")

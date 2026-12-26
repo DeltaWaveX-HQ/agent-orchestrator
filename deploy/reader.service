@@ -1,0 +1,19 @@
+# User service for the server: ~/.config/systemd/user/reader.service
+[Unit]
+Description=24/7 reader that collects quotes for Claude
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/agent-orchestrator
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m app read
+Restart=always
+RestartSec=10
+MemoryMax=1G
+Nice=10
+CPUWeight=20
+OOMScoreAdjust=700
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

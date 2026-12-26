@@ -27,6 +27,10 @@ create table if not exists calls(ts real, role text, domain text, ok int, second
 create table if not exists notices(id integer primary key, key text unique, priority int, title text, body text,
   created real, sent real);
 create table if not exists events(ts real, text text);
+create table if not exists links(id integer primary key, question_id int, domain text, url text, status text default 'new',
+  read real, unique(question_id, url));
+create table if not exists notes(id integer primary key, key text unique, domain text, question_id int, claim text, quote text,
+  url text, status text default 'new', round_id text, created real, in_chroma real);
 """
 
 def connect():
@@ -39,8 +43,8 @@ def init():
     c = connect()
     c.execute("pragma journal_mode=wal")
     c.executescript(SCHEMA)
-    for col in ("round_id", "about"):   # databases made before the live screen existed
-        try: c.execute(f"alter table calls add column {col} text")
+    for table, col in (("calls", "round_id text"), ("calls", "about text"), ("records", "in_chroma real"), ("questions", "searched real")):
+        try: c.execute(f"alter table {table} add column {col}")   # databases made by older versions
         except sqlite3.OperationalError: pass
     c.close()
 
@@ -123,15 +127,15 @@ COMMON = set("the and for with that this what which where when who why how are w
              "their they them than then more most many does did can could would should any all our your its".split())
 
 def search(text, domain=None, limit=8):
-    """Search by meaning in Pinecone, or by words locally when Pinecone is off or unreachable."""
-    from . import pinecone
-    if pinecone.on():
+    """Search by meaning in ChromaDB, or by words when ChromaDB is off or unreachable."""
+    from . import chroma
+    if chroma.on():
         try:
-            keys = pinecone.search(text, domain, limit)
+            keys = chroma.search(text, domain, limit)
             found = {r["key"]: r for r in rows("select key,id,kind,domain,title,body,url,quote,published from records where key in "
                                                f"({','.join('?' * len(keys))})", *keys)}
             return [found[k] for k in keys if k in found]
-        except pinecone.PineconeError as e: event(f"Searched locally instead: {e}")
+        except chroma.ChromaError as e: event(f"Searched by words instead: {e}")
     return search_local(text, domain, limit)
 
 def search_local(text, domain=None, limit=8):
