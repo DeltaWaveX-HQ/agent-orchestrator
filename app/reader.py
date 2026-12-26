@@ -95,7 +95,10 @@ def ask(prompt, text, schema):
     body = {"messages": [{"role": "system", "content": prompt}, {"role": "user", "content": text}], "temperature": 0, "max_tokens": 900,
             "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema}}}
-    try: return json.loads(get(f"{R['model']}/v1/chat/completions", body, 1200)["choices"][0]["message"]["content"])
+    try:
+        out = get(f"{R['model']}/v1/chat/completions", body, 1200)
+        if t := out.get("timings"): store.put("speed", {"read": t.get("prompt_per_second") or 0, "write": t.get("predicted_per_second") or 0, "at": time.time()})
+        return json.loads(out["choices"][0]["message"]["content"])
     except urllib.error.HTTPError as e:
         if e.code == 503: raise Wait("The model is loading")
         raise ValueError(f"model error {e.code}")

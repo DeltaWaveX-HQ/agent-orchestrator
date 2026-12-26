@@ -180,10 +180,11 @@ Records are saved in SQLite first. If ChromaDB is down, they wait there and are 
 | `app/web.py` | The safe page reader |
 | `app/store.py` | SQLite records and word search |
 | `app/reader.py` | The 24/7 reader: finds pages, collects notes, hands them to Claude |
+| `app/dashboard.py`, `app/dashboard.html` | The web page and the small read-only server behind it |
 | `app/chroma.py` | Saving to and searching ChromaDB, and the small service that holds it |
 | `app/update.py` | The server update: review, tests, install and undo |
 | `app/standin.py` | Free pretend agents for tests |
-| `deploy/` | Keeps the five services running on a Linux server |
+| `deploy/` | Keeps the six services running on a Linux server |
 
 ## Quick start
 
@@ -222,6 +223,7 @@ Run these from this folder:
 | `python3 -m app start` | Begin a run (3 days; change with `--days 7`) |
 | `python3 -m app serve` | Run the orchestrator. Research only happens while this is on |
 | `python3 -m app watch` | Live screen: which agent is doing what |
+| `python3 -m app web` | Run the web page at `http://localhost:18200` |
 | `python3 -m app notes` | Show the newest notes from the reader |
 | `python3 -m app reader off` | Pause the reader after its current page; `on` continues |
 | `python3 -m app status` | Show progress |
@@ -236,6 +238,29 @@ Run these from this folder:
 | `python3 -m app chroma` | Add any missing records to ChromaDB and show how many it holds |
 
 The orchestrator needs no other Python packages. Without the reader and ChromaDB it still works: set `on = false` under `[reader]` and `[chroma]`, and search then matches words instead of meaning.
+
+## The web page
+
+It shows everything on one screen and refreshes by itself:
+
+- **Claude:** what each agent is doing, a countdown to its next start and why, and calls used today.
+- **Qwen:** the page and question it is on, tokens per second, pages read each hour, and notes kept or dropped by Claude.
+- **Domains:** pages read by each model, findings, and how Claude judged every gap.
+- **Details:** each judgment with its score, the case against it and its quotes, plus rounds, notes and pages.
+
+On a server, copy `deploy/dashboard.service` to `~/.config/systemd/user/`, then:
+
+```bash
+systemctl --user daemon-reload && systemctl --user enable --now dashboard
+```
+
+The page has no password, so it only answers on the server itself. To see it from your computer, leave this running and open `http://localhost:18200`:
+
+```bash
+ssh -N -L 18200:127.0.0.1:18200 user@your-server
+```
+
+It only reads: nothing on the page can start, stop or change an agent.
 
 ## ChromaDB and the reader on a server
 

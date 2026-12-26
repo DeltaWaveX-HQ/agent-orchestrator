@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Research agents</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--bg:#f6f6f4;--card:#fff;--line:#e3e3df;--ink:#191919;--soft:#666;--blue:#257de0;--press:#1b64be;--track:#cce3fd;--good:#0aac23;--warn:#fbb315;--bad:#dc3c3d;--idle:#a3a3a0;--hover:#f1f5fa}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--card:#191919;--line:#303030;--ink:#efefef;--soft:#9c9c9c;--blue:#338ced;--track:#0f3560;--idle:#6b6b6b;--hover:#202833}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main,header{max-width:1240px;margin:auto;padding:0 20px}
+header{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;padding-top:20px;padding-bottom:14px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}
+p{margin:0}a{color:var(--blue)}
+.soft{color:var(--soft)}.small{font-size:13px}.right{margin-left:auto}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px;min-width:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch}
+.big{font-size:30px;font-weight:600;line-height:1.25;margin:4px 0}
+.wrap{overflow-wrap:anywhere}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--idle);margin-right:7px}
+.dot.good{background:var(--good)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}.dot.blue{background:var(--blue)}
+.facts{display:flex;flex-wrap:wrap;gap:12px 28px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.facts b{display:block;font-size:18px;font-weight:600}
+.facts span{font-size:13px;color:var(--soft)}.facts b span{font-size:18px;color:var(--ink)}
+.block{margin-top:14px}
+ul{list-style:none;margin:0;padding:0}li{padding:7px 0;border-top:1px solid var(--line)}li:first-child{border:0}
+.meter{height:8px;border-radius:4px;background:var(--track);overflow:hidden;margin-top:6px}.meter i{display:block;height:100%;background:var(--blue);border-radius:4px}
+.bars{display:flex;align-items:flex-end;gap:2px;height:110px;border-bottom:1px solid var(--line)}
+.bars div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:12px;color:var(--soft);outline-offset:-2px}
+.bars i{display:block;width:100%;max-width:24px;background:var(--blue);border-radius:4px 4px 0 0}
+.bars div:hover{background:var(--hover)}
+.hours{display:flex;gap:2px;font-size:12px;color:var(--soft)}.hours span{flex:1;width:0;display:flex;justify-content:center;white-space:nowrap}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;font-weight:500;color:var(--soft);border:0;vertical-align:bottom}
+thead tr:first-child th{padding-bottom:0}
+th:first-child,td:first-child,.l{text-align:left}
+tbody tr:hover,tbody tr.on{background:var(--hover)}
+td button{all:unset;cursor:pointer;font-weight:600}td button:hover{text-decoration:underline}
+button:focus-visible,summary:focus-visible,select:focus-visible,a:focus-visible,.bars div:focus-visible{outline:2px solid var(--blue)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.bar button,select{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:6px 12px;cursor:pointer}
+.bar button[aria-pressed=true]{background:var(--press,#1b64be);border-color:var(--press,#1b64be);color:#fff}
+details{border-top:1px solid var(--line);padding:10px 0}summary{cursor:pointer}
+details>div{padding:10px 0 4px 18px;max-width:900px}
+dt{font-size:13px;color:var(--soft);margin-top:10px}dd{margin:0}
+blockquote{margin:6px 0;padding-left:12px;border-left:2px solid var(--line)}
+#problem{background:var(--bad);color:#fff;padding:10px 20px;text-align:center}
+@media(max-width:860px){.two{grid-template-columns:1fr;gap:0}.hours span:nth-child(6n){visibility:hidden}.right{margin-left:0}.bars div{font-size:10px}}
+</style>
+</head>
+<body>
+<div id="problem" role="alert" hidden></div>
+<header><h1>Research agents</h1><span id="run"></span><span id="updated" class="soft small right"></span></header>
+<main>
+<div class="two">
+<section aria-label="Claude"><div id="claude"></div></section>
+<section aria-label="Open model"><div id="model"></div></section>
+</div>
+<section><h2>Pages read by Qwen each hour, last 24 hours</h2><div id="chart"></div></section>
+<section><h2>Domains</h2><div class="scroll"><table>
+<thead><tr><th></th><th></th><th></th><th colspan="2">Pages read by</th><th colspan="3">Qwen's notes</th><th></th><th colspan="4">Gaps, as judged by Claude</th></tr>
+<tr><th>Domain</th><th class="l">Now</th><th>Rounds</th><th>Qwen</th><th>Claude</th><th>To review</th><th>Kept</th><th>Dropped</th><th>Findings</th><th>Supported</th><th>Weak</th><th>Rejected</th><th>Unfinished</th></tr></thead>
+<tbody id="domains"></tbody></table></div>
+<p class="soft small block">Findings are Claude's facts whose quotes were confirmed on the page. Unfinished gaps still need more proof or a check. Choose a domain to see its details below.</p></section>
+<section><div class="bar"><h2 style="margin:0 8px 0 0">Details</h2><select id="domain" aria-label="Domain"><option value="">All domains</option></select><span id="tabs" class="bar" style="margin:0"></span></div><div id="details"></div></section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+// Everything shown here may come from strangers' web pages, so it is only ever added as text.
+function el(tag, attrs, ...kids){
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (k === "onclick") e.onclick = v; else if (v !== null && v !== false) e.setAttribute(k, v);
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false && k !== "") e.append(k);
+  return e;
+}
+const put = (id, ...kids) => $(id).replaceChildren(...kids.flat().filter(Boolean));
+const dot = c => el("span", {class: "dot " + c, "aria-hidden": "true"});
+const link = (url, text) => /^https?:\/\//.test(url) ? el("a", {href: url, target: "_blank", rel: "noopener noreferrer", class: "wrap"}, text || url) : String(url);
+const host = url => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+const clock = t => new Date(t * 1000).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"});
+const day = t => new Date(t * 1000).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+function span(s){
+  s = Math.max(0, Math.floor(s));
+  const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+  return d ? `${d}d ${h}h` : h ? `${h}h ${String(m).padStart(2, "0")}m` : m ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+}
+let live, shift = 0, tab = "gaps", data = null, last = "", failed = 0;
+const now = () => Date.now() / 1000 + shift;
+const until = t => el("span", {"data-until": t}, span(t - now()));
+const since = t => el("span", {"data-since": t}, span(now() - t));
+const fact = (value, label) => el("div", {}, el("b", {}, value), el("span", {}, label));
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function drawClaude(c){
+  const head = {working: ["good", "Working now"], waiting: ["warn", c.paused_until ? "Waiting for the usage or daily limit" : "Resting between rounds"], stopped: ["bad", "The run is stopped"],
+    finished: ["idle", "The run is finished"], off: ["bad", "The orchestrator is off"], "not started": ["idle", "No run yet"]}[c.status] || ["idle", c.status];
+  put("claude", el("h2", {}, "Claude, researches and judges"), el("p", {}, dot(head[0]), head[1]),
+    c.status === "waiting" && c.next && el("div", {}, el("p", {class: "big"}, "Starts in ", until(c.next.at)), el("p", {class: "soft"}, `${clock(c.next.at)}: ${c.next.why}`)),
+    c.active.length > 0 && el("p", {class: "big"}, plural(c.active.length, "agent") + " working"),
+    c.active.length > 0 && el("ul", {}, c.active.map(a => el("li", {}, el("b", {}, `${a.domain} ${a.who}`.trim()), ` ${a.what} (`, since(a.since), ")", a.about && el("p", {class: "wrap"}, a.about),
+      a.last && el("p", {class: "soft small"}, `${plural(a.pages, "page")} read, last: `, link(a.last, host(a.last)))))),
+    el("div", {class: "facts"}, fact(`${c.calls} of ${c.limit}`, "agent calls today"), c.status !== "finished" && c.ends > now() && fact(until(c.ends), "until the run ends")),
+    el("div", {class: "meter", role: "img", "aria-label": `${c.calls} of ${c.limit} calls used today`}, el("i", {id: "calls"})),
+    c.soon.length > 0 && el("div", {class: "block"}, el("p", {class: "soft small"}, "Next questions"), el("ul", {}, c.soon.slice(0, 4).map(q =>
+      el("li", {}, el("b", {}, q.domain), el("span", {class: "soft"}, " " + (q.at <= now() ? "when an agent is free" : "from " + clock(q.at))), el("p", {class: "small"}, q.question))))));
+  $("calls").style.width = Math.min(100, 100 * c.calls / c.limit) + "%";
+}
+
+function drawModel(m){
+  const l = m.live || {}, busy = ["reading", "planning"].includes(m.what), going = ["reading", "writing"].includes(l.stage);
+  const head = {off: ["bad", "Not running"], waiting: ["warn", "Waiting: " + m.about], searching: ["good", "Searching the web"], reading: ["good", "Reading a page"], planning: ["good", "Thinking of new questions"]}[m.what] || ["idle", m.what];
+  const stage = !busy ? null : {reading: "going through the text", writing: "writing notes", "not answering": "the model is not answering", idle: "loading it"}[l.stage];
+  const old = m.last && m.last[l.stage === "reading" ? "read" : "write"], speed = busy && going && (l.per_second || old);
+  put("model", el("h2", {}, "Qwen 4B, open model, collects day and night"), el("p", {}, dot(head[0]), head[1], stage && `: ${stage}`),
+    busy && el("p", {class: "big"}, speed ? speed.toFixed(1) + " tokens per second" : going || !l.stage ? "Measuring speed" : l.stage === "idle" ? "Opening the page" : "No speed right now"),
+    busy && el("p", {class: "soft"}, (speed && !l.per_second ? "Speed on the last page. " : "") + (going && l.tokens ? `${l.tokens.toLocaleString()} tokens ${l.stage === "reading" ? "read" : "written"} so far, ` : ""), since(m.since), " on this page"),
+    ["reading", "searching", "planning"].includes(m.what) && el("div", {class: "block"}, m.domain && el("b", {}, m.domain), m.page && el("p", {}, link(m.page)), (m.question || m.about) && el("p", {class: "small soft"}, "Question: " + (m.question || m.about))),
+    el("div", {class: "facts"}, fact(`${m.today} of ${m.limit}`, "pages read today"), fact(m.pages.toLocaleString(), "pages read in total"), fact(m.failed.toLocaleString(), "pages that would not open")),
+    el("div", {class: "facts"}, fact((m.notes.new || 0).toLocaleString(), "notes waiting for Claude"), fact((m.notes.kept || 0).toLocaleString(), "notes Claude kept"), fact((m.notes.dropped || 0).toLocaleString(), "notes Claude dropped")),
+    el("div", {class: "facts"}, m.last && fact(m.last.read.toFixed(1), "tokens per second reading, last page"), m.last && fact(m.last.write.toFixed(1), "tokens per second writing, last page"), fact(m.free_gb + " GB", "server memory free")));
+}
+
+function drawChart(hours){
+  const top = Math.max(1, ...hours.map(h => h.n));
+  const bars = hours.map(h => { const i = el("i"), label = `${h.hour}: ${plural(h.n, "page")}`; i.style.height = 80 * h.n / top + "%"; return el("div", {title: label, "aria-label": label, role: "img", tabindex: "0"}, h.n ? String(h.n) : "", i); });
+  if (!$("chart").contains(document.activeElement)) put("chart", el("div", {class: "bars"}, bars), el("div", {class: "hours", "aria-hidden": "true"}, hours.map((h, n) => el("span", {}, n % 3 === 2 ? h.hour : ""))));
+}
+
+function drawDomains(list){
+  const focus = $("domains").contains(document.activeElement) && document.activeElement.dataset.id;
+  put("domains", list.map(d => {
+    const doing = d.claude_now ? ["good", "Claude is working"] : d.paused ? ["bad", "Paused"] : d.model_now ? ["blue", "Qwen is working"] : d.due ? ["idle", d.due <= now() ? "Claude is next" : live.claude.ends && d.due >= live.claude.ends ? "Done for this run" : "Claude from " + clock(d.due)] : ["idle", "Nothing queued"];
+    const g = d.gaps, n = d.notes;
+    return el("tr", {class: d.id === $("domain").value ? "on" : null}, el("td", {}, el("button", {"data-id": d.id, onclick: () => { $("domain").value = d.id; load(true); $("details").parentElement.scrollIntoView({behavior: "smooth"}); }}, d.name)),
+      el("td", {class: "l"}, dot(doing[0]), doing[1]), [d.rounds, d.model_pages, d.claude_pages, (n.new || 0) + (n.offered || 0), n.kept || 0, n.dropped || 0, d.findings, g.supported || 0, g.weak || 0, g.rejected || 0, (g.thin || 0) + (g.candidate || 0) + (g.unchecked || 0)].map(v => el("td", {}, v.toLocaleString())));
+  }));
+  if (focus) $("domains").querySelector(`[data-id="${focus}"]`)?.focus();
+  if ($("domain").length === 1) for (const d of list) $("domain").append(el("option", {value: d.id}, d.name));
+}
+
+const verdict = {supported: ["good", "Supported"], weak: ["warn", "Weak"], rejected: ["bad", "Rejected"], thin: ["idle", "Needs a second source"], candidate: ["blue", "Waiting for the checker"], unchecked: ["idle", "Could not be checked"]};
+const noteState = {new: ["idle", "Waiting for Claude"], offered: ["blue", "Claude is reviewing"], kept: ["good", "Kept"], dropped: ["bad", "Dropped"]};
+const field = (label, value) => value ? [el("dt", {}, label), el("dd", {class: "wrap"}, value)] : [];
+const quotes = list => list.map(q => el("blockquote", {}, `"${q.quote}"`, el("p", {class: "small"}, link(q.url, host(q.url)), q.published && `, ${q.published}`)));
+const views = {
+  gaps: ["Claude's judgments", d => d.gaps.map(g => { const v = verdict[g.status] || ["idle", g.status]; return el("details", {"data-key": "g" + g.id},
+    el("summary", {}, dot(v[0]), el("b", {}, g.title), el("span", {class: "soft"}, ` ${g.domain}, ${v[1].toLowerCase()}${g.score ? `, ${g.score} of 25` : ""}`)),
+    el("div", {}, el("dl", {style: "margin:0"}, field("Who has the problem", g.who), field("Problem", g.problem), field("What Claude found against it", g.against),
+      field("Points out of 5", Object.entries(g.scores).map(([k, n]) => `${k} ${n}`).join(", ")), field("Market", g.market), field("Current solutions", g.solutions), field("Why it is still open", g.why_open),
+      g.proof.length > 0 && field("Proof", quotes(g.proof)), g.proof_against.length > 0 && field("Proof against", quotes(g.proof_against))))); })],
+  rounds: ["Claude's rounds", d => d.rounds.map(r => el("details", {"data-key": "r" + r.id},
+    el("summary", {}, dot({done: "good", running: "blue"}[r.status] || "bad"), el("b", {}, r.question), el("span", {class: "soft"}, ` ${r.domain}, ` + (r.status === "done" ? `${plural(r.findings, "finding")}, ${plural(r.gaps, "new gap")}, ${day(r.finished)}` : r.status === "running" ? "running now" : "failed"))),
+    el("div", {}, el("p", {class: "wrap"}, r.summary || r.error || "No summary yet."), el("p", {class: "soft small block"}, `${plural(r.bad_quotes, "finding")} removed because the quote was not on the page. Of Qwen's notes, Claude kept ${r.kept} and dropped ${r.dropped}.`))))],
+  notes: ["Qwen's newest notes", d => el("ul", {}, d.notes.map(n => el("li", {}, el("p", {}, dot(noteState[n.status][0]), el("b", {}, n.claim)), el("blockquote", {class: "wrap"}, `"${n.quote}"`), el("p", {class: "soft small"}, `${noteState[n.status][1]}. ${n.domain}, ${day(n.created)}, `, link(n.url, host(n.url))))))],
+  pages: ["Qwen's newest pages", d => el("ul", {}, d.pages.map(p => el("li", {}, dot(p.status === "read" ? "good" : "idle"), link(p.url), el("p", {class: "soft small"}, `${p.domain}, ${day(p.read)}, ${p.status === "read" ? plural(p.notes, "note") : "would not open"}`))))]
+};
+function drawDetails(){
+  const pressed = $("tabs").contains(document.activeElement);
+  put("tabs", Object.entries(views).map(([k, v]) => el("button", {"aria-pressed": String(k === tab), onclick: () => { tab = k; drawDetails(); }}, v[0])));
+  if (pressed) $("tabs").querySelector("[aria-pressed=true]").focus();
+  if (!data) return;
+  const open = [...document.querySelectorAll("#details details[open]")].map(e => e.dataset.key);
+  put("details", data[tab].length ? views[tab][1](data) : el("p", {class: "soft"}, "Nothing here yet."));
+  for (const e of document.querySelectorAll("#details details")) e.open = open.includes(e.dataset.key);
+}
+
+const get = async url => { const r = await fetch(url, {signal: AbortSignal.timeout(20000)}); if (!r.ok) throw Error(r.status); return r.text(); };
+async function load(change){
+  const want = $("domain").value;
+  if (change && live) drawDomains(live.domains);
+  try { const text = await get("/api/details?domain=" + encodeURIComponent(want)); if (want === $("domain").value && text !== last) { last = text; data = JSON.parse(text); drawDetails(); } }
+  catch (e) { console.error("details", e); }
+}
+async function tick(){
+  try {
+    live = JSON.parse(await get("/api/live")); shift = live.now - Date.now() / 1000; failed = 0; $("problem").hidden = true;
+    drawClaude(live.claude); drawModel(live.model); drawChart(live.model.hours); drawDomains(live.domains);
+    put("run", dot({working: "good", waiting: "good", finished: "idle", "not started": "idle"}[live.claude.status] || "bad"), {working: "Run is on", waiting: "Run is on"}[live.claude.status] || "Run: " + live.claude.status);
+  } catch (e) {
+    console.error("live", e);
+    if (++failed > 1) { $("problem").hidden = false; $("problem").textContent = "No connection to the server. The agents keep running there. Check that the connection command is still open; this page tries again by itself."; }
+  }
+  setTimeout(tick, document.hidden ? 15000 : 4000);
+}
+setInterval(() => {
+  for (const e of document.querySelectorAll("[data-until]")) e.textContent = span(e.dataset.until - now());
+  for (const e of document.querySelectorAll("[data-since]")) e.textContent = span(now() - e.dataset.since);
+  if (live) $("updated").textContent = `Updated ${span(now() - live.now)} ago`;
+}, 1000);
+$("domain").onchange = () => load(true);
+drawDetails(); tick(); load(); setInterval(() => document.hidden || load(), 60000);
+</script>
+</body>
+</html>

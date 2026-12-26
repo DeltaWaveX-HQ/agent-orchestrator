@@ -52,6 +52,9 @@ page_characters = 16000    # longer pages are shortened to the parts that match 
 notes_per_round = 20       # notes given to Claude in one research round
 min_free_gb = 1.5          # stop reading while the machine has less free memory than this
 
+[dashboard]                # the web page; only this machine can open it
+port = 18200
+
 [domains.healthcare]
 name = "Healthcare"
 scope = "Hospitals, clinics, diagnostics, patient care, health administration and health data."

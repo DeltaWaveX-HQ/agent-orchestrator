@@ -6,7 +6,7 @@ from . import store
 
 ROOT, CFG = store.ROOT, store.CFG["update"]
 SERVICE = "orchestrator"
-HELPERS = ("chroma", "reader")   # they run code from the same folder
+HELPERS = ("chroma", "reader", "dashboard")   # they run code from the same folder
 KEEP = {"data", ".venv", ".git", "__pycache__", ".pytest_cache", "graphify-out"}   # an update may never contain these
 TEST_TOOLS = ("pytest", "pytest-xdist", "execnet", "iniconfig", "packaging", "pluggy", "pygments")
 

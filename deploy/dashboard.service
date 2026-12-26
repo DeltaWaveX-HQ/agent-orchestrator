@@ -1,0 +1,19 @@
+# User service for the server: ~/.config/systemd/user/dashboard.service
+[Unit]
+Description=Web page that shows what the agents do
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/agent-orchestrator
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m app web
+Restart=always
+RestartSec=10
+MemoryMax=300M
+Nice=10
+CPUWeight=50
+OOMScoreAdjust=700
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

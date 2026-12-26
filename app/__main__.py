@@ -1,7 +1,8 @@
 """Commands: python -m app <command>"""
 import argparse, secrets, shutil, time
 from urllib.parse import urlsplit
-from . import chroma, orchestrator, reader, store
+from . import chroma, dashboard, orchestrator, reader, store
+from .dashboard import DOING, alive, upcoming, working
 from .store import CFG, DOMAINS
 
 def status():
@@ -19,10 +20,6 @@ def status():
     if CFG["reader"]["on"]: print("Reader:", reader.summary())
     for e in store.rows("select * from events order by ts desc limit 5"): print(when(e["ts"]), e["text"][:140])
 
-DOING = {"research": ("Researcher", "is looking for the answer to"), "checker": ("Checker", "is trying to disprove this gap"),
-         "database": ("Database agent", "is summarising what was found for"), "answer": ("Database agent", "is answering another agent"),
-         "main": ("Main agent", "is reviewing progress and choosing the next questions"), "report": ("Main agent", "is writing the report")}
-
 def screen(width):
     """One glance: who is working, on what, what just finished and what is next."""
     n, L = time.time(), []
@@ -31,19 +28,18 @@ def screen(width):
         text = text if len(text) < width else text[:width - 2] + "…"
         L.append(f"\033[{style}m{text}\033[0m" if style else text)
     name = lambda d: DOMAINS.get(d, {}).get("name", "")
-    on, wait = n - (store.get("heartbeat") or 0) < 30, store.get("paused_until") or 0
+    on, wait = alive(n), store.get("paused_until") or 0
     state = store.get("state", "not started") if on else "orchestrator is off"
     line(f"AGENTS: {state}   ends {time.strftime('%d %b %H:%M', time.localtime(store.get('ends') or n))}   "
          f"calls today {store.calls_today()}/{store.call_limit()}", "1")
     line(); line("WORKING NOW", "1;32")
-    active = store.rows("select * from calls where seconds=0 and ts>=? order by ts", store.get("serving_since") or n) if on else []
+    active = working(n)
     for c in active:
         who, what = DOING[c["role"]]
         line(f"● {name(c['domain'])} {who} {what}  ({int(n - c['ts']) // 60}m {int(n - c['ts']) % 60:02}s)".replace("●  ", "● "), "36")
         if c["about"]: line(f"    {c['about']}")
         if c["role"] in ("research", "checker"):
-            pages = store.rows("select url from pages where round_id=? order by fetched desc", c["round_id"])
-            line(f"    read {len(pages)} pages, last: {urlsplit(pages[0]['url']).hostname}" if pages else "    searching the web", "2")
+            line(f"    read {len(c['pages'])} pages, last: {urlsplit(c['pages'][0]).hostname}" if c["pages"] else "    searching the web", "2")
     if not active:
         line(f"  Waiting until {time.strftime('%H:%M', time.localtime(wait))} (usage or daily limit)" if wait > n else "  Nobody right now. The next round starts by itself.")
     if CFG["reader"]["on"]:
@@ -62,12 +58,8 @@ def screen(width):
         line(f"{'✓' if r['status'] == 'done' else '✗'} {name(r['domain'])}: {found} findings, {gaps} new gaps" if r["status"] == "done" else f"✗ {name(r['domain'])}: failed")
         line(f"    {r['text']}", "2")
     line(); line("NEXT", "1;34")
-    last = {r["domain"]: r for r in store.rows("select domain, max(started) t, sum(status='running') busy from rounds group by domain")}
-    soon = sorted((max(orchestrator.next_round(last[d]["t"]), n) if d in last else 0, i, d) for i, d in enumerate(DOMAINS)
-                  if not store.get(f"paused:{d}") and not (d in last and last[d]["busy"]))
-    for t, _, d in soon[:4]:
-        q = store.one(orchestrator.QUEUE, d, 1)
-        if q: line(f"  {name(d)} ({'when an agent is free' if t <= n else 'about ' + time.strftime('%d %b %H:%M', time.localtime(t))}): {q['text']}")
+    for t, d, q in upcoming(n)[:4]:
+        line(f"  {name(d)} ({'when an agent is free' if t <= n else 'about ' + time.strftime('%d %b %H:%M', time.localtime(t))}): {q}")
     g = {r["status"]: r["n"] for r in store.rows("select status, count(*) n from gaps group by status")}
     line(); line(f"GAPS SO FAR: {g.get('supported', 0)} supported, {g.get('weak', 0)} weak, {g.get('rejected', 0)} rejected, "
                  f"{g.get('candidate', 0) + g.get('thin', 0)} still being checked", "1")
@@ -87,7 +79,7 @@ def main():
     s.add_parser("start", help="begin a run").add_argument("--days", type=float, default=CFG["run"]["days"])
     s.add_parser("extend", help="add days").add_argument("days", type=float)
     s.add_parser("resume", help="continue after stop, or unpause a domain").add_argument("domain", nargs="?", choices=list(DOMAINS))
-    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", update="review and install the newest version from GitHub", report="write a report now", topic="show the ntfy topic", read="run the 24/7 reader", notes="show the newest collected notes", chroma="add saved records to ChromaDB").items(): s.add_parser(n, help=h)
+    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", web="run the web page: everything the agents do", update="review and install the newest version from GitHub", report="write a report now", topic="show the ntfy topic", read="run the 24/7 reader", notes="show the newest collected notes", chroma="add saved records to ChromaDB").items(): s.add_parser(n, help=h)
     s.add_parser("reader", help="switch the reader on or off").add_argument("switch", choices=["on", "off"])
     a = p.parse_args()
     store.init()
@@ -117,6 +109,7 @@ def main():
         try: print("Records added:", chroma.sync(), "| in ChromaDB now:", len(chroma.call("ids", name=chroma.RECORDS)["ids"]))
         except chroma.ChromaError as e: raise SystemExit(str(e))
     elif a.cmd == "watch": watch()
+    elif a.cmd == "web": dashboard.serve()
     elif a.cmd == "update":
         from . import update
         try: update.main()

@@ -1,5 +1,5 @@
 """Runs the real orchestrator in its own process with free stand-in agents."""
-import http.server, json, os, re, signal, sqlite3, subprocess, sys, threading, time
+import http.client, http.server, json, os, re, signal, socket, sqlite3, subprocess, sys, threading, time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 import pytest
@@ -159,7 +159,7 @@ class Helpers:
             def do_POST(self):
                 b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if me.down: return self.reply({}, 503)
-                if "messages" in b: return self.reply({"choices": [{"message": {"content": json.dumps(me.say(b))}}]})
+                if "messages" in b: return self.reply({"choices": [{"message": {"content": json.dumps(me.say(b))}}], "timings": {"prompt_per_second": 20.0, "predicted_per_second": 4.8}})
                 box = me.boxes[b["name"]]
                 if self.path == "/save": box.update({i["id"]: i for i in b["items"]}); return self.reply({"saved": len(b["items"])})
                 if self.path == "/ids": return self.reply({"ids": list(box)})
@@ -226,6 +226,40 @@ def test_reader_thinks_of_questions_and_waits_for_the_model(lab, helpers):
     go(1); h.down = True; out = go(3).stdout
     assert "WAIT The model is loading" in out and l.n("select count(*) from links where status='read'") == 0
     h.down = False; go(3); assert l.n("select count(*) from links where status='read'") > 0        # nothing was lost
+
+def test_web_page_shows_everything_and_stays_private(lab, helpers):
+    with socket.socket() as x: x.bind(("127.0.0.1", 0)); port = x.getsockname()[1]
+    h = helpers; h.say = lambda b: {"findings": [{"claim": "Forms take time", "quote": re.search(r"Clinics spend .+?\.\n", b["messages"][1]["content"])[0].strip()}]}
+    l = lab(every_hours=5, review_every_hours=12, port=port, url=h.url, model=h.url, search=h.url)
+    l.cli("start"); r = subprocess.run([sys.executable, "-c", READ, "8"], env=l.env, capture_output=True, text=True, timeout=60); assert r.returncode == 0, r.stderr
+    web = subprocess.Popen([sys.executable, "-m", "app", "web"], env=l.env)
+    def get(path, host="localhost"):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=20); c.request("GET", path, headers={"Host": f"{host}:{port}"}); r = c.getresponse()
+        return r.status, r.read().decode()
+    def live(): time.sleep(2.1); return json.loads(get("/api/live")[1])
+    try:
+        for _ in range(100):
+            try: assert "Research agents" in get("/")[1]; break
+            except OSError: time.sleep(0.1)
+        assert get("/", "evil.example")[0] == 403 and get("/../config.toml")[0] == 404                  # other websites and other files get nothing
+        x = live(); assert x["claude"]["status"] == "off" and x["model"]["notes"]["new"] == l.n("select count(*) from notes") > 0
+        assert x["model"]["last"]["write"] == 4.8 and sum(i["n"] for i in x["model"]["hours"]) == x["model"]["pages"] == l.n("select count(*) from links where status='read'")
+        l.mode("slow"); l.serve(); l.wait("select count(*) from calls", 2)
+        x = live(); assert x["claude"]["status"] == "working" and len(x["claude"]["active"]) == 2 and sum(d["claude_now"] for d in x["domains"]) == 2
+        l.kill(); l.mode(""); l.serve(); l.wait(DONE, 4); l.wait("select count(*)=0 from gaps where status='candidate'"); time.sleep(1)
+        x = live(); c = x["claude"]; assert c["status"] == "waiting" and 4.9 * 3600 < c["next"]["at"] - x["now"] < 5 * 3600 and "research round" in c["next"]["why"]
+        assert sum(d["findings"] for d in x["domains"]) == l.n("select count(*) from records where kind='finding'") > 0
+        assert sum(d["notes"].get("kept", 0) for d in x["domains"]) == l.n("select count(*) from notes where status='kept'") > 0
+        d = json.loads(get("/api/details?domain=")[1]); assert len(d["gaps"]) == l.n("select count(*) from gaps") and d["gaps"][0]["proof"][0]["quote"]
+        one = json.loads(get("/api/details?domain=defense")[1]); assert {g["domain"] for k in one.values() for g in k} == {"Defense"}
+    finally: web.kill(); web.wait()
+
+def test_model_speed_ignores_a_step_seen_half_way():
+    from app.dashboard import Speed
+    s = Speed(); go = lambda t, took, wrote=0, task=1: s.measure({"is_processing": True, "id_task": task, "n_prompt_tokens_processed": took, "next_token": [{"n_decoded": wrote}]}, t)["per_second"]
+    assert go(0, 500) is None and go(1, 1000) is None and go(26, 1500) == 20                       # 500 tokens in 25 seconds, not 1000 in 26
+    assert go(30, 1500, 5) is None and go(32, 1500, 15) is None and go(34, 1500, 25) == 5
+    assert go(40, 100, 0, 2) is None and s.measure({"is_processing": False}, 41) == {"stage": "idle"}
 
 def test_failed_round_gives_notes_back(lab):
     l = lab(); l.cli("start")
