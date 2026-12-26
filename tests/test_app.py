@@ -311,6 +311,25 @@ def test_website_gets_the_data_but_nothing_private(lab, tmp_path):
     (l.home / "ntfy_topic").write_text("Clinics-secret"); c = sqlite3.connect(l.home / "orchestrator.db"); c.execute("update gaps set title='Clinics-secret' where id=1"); c.commit(); c.close()
     r = go(); assert r.returncode and "private" in r.stderr
 
+def test_server_health(lab, tmp_path):
+    l = lab(); p, g = tmp_path / "proc", tmp_path / "cg/x"; (p / "net").mkdir(parents=True); g.mkdir(parents=True)
+    (p / "meminfo").write_text("MemTotal: 1000 kB\nMemFree: 1 kB\nMemAvailable: 600 kB\n"); (p / "loadavg").write_text("1.50 1 1 1/2 3"); (p / "uptime").write_text("100.0 5"); (g / "memory.stat").write_text("anon 700\nfile 9000\nkernel 50\n")
+    r = subprocess.run([sys.executable, "-c", """
+import sys, pathlib
+from app import health as h, store
+store.init(); p = h.PROC = pathlib.Path(sys.argv[1]); h.CGROUP = pathlib.Path(sys.argv[2]); ns = 0
+h.programs = lambda: {"reader-model": {"ActiveState": "active", "CPUUsageNSec": str(ns), "ActiveEnterTimestampMonotonic": "1000000", "NRestarts": "2", "ControlGroup": "/x"}, "chroma": {"ActiveState": "failed", "CPUUsageNSec": "[not set]"}}
+def at(t, busy, idle, down):
+    (p / "stat").write_text(f"cpu {busy} 0 0 {idle} 0 0 0 0 0 0\\ncpu0 1\\ncpu1 1\\nintr 5\\n"); (p / "net/dev").write_text(f"Inter-| x\\n lo: 9 0 0 0 0 0 0 0 9 0\\n eth: {down} 0 0 0 0 0 0 0 {down * 2} 0\\n"); return h.measure(t)
+a = at(1000, 100, 100, 50); assert a["cpu"] is None and a["history"] == [] and a["cores"] == 2 and a["memory"] == {"used": 400 * 1024, "total": 1000 * 1024}
+ns = 60 * 10**9; b = at(1100, 400, 200, 1050); q, c = b["programs"][0], b["programs"][4]
+assert b["cpu"] == 75 and b["net"] == {"down": 10, "up": 20} and b["history"] == [[1100, 75, 40]] and q["cpu"] == 30 and q["memory"] == 750 and q["restarts"] == 2 and not c["on"] and c["memory"] is None
+assert at(1105, 900, 900, 9999) == b                                     # asked again too soon
+ns = 5; r = at(1200, 5, 5, 5); assert r["cpu"] is None and r["programs"][0]["cpu"] is None and len(r["history"]) == 1   # after a restart
+ns = 6; assert len(at(1101 + 86400, 50, 50, 50)["history"]) == 1        # only the last 24 hours
+h.PROC = pathlib.Path("/nowhere"); assert h.measure(9e9) is None
+""", str(p), str(tmp_path / "cg")], env=l.env, capture_output=True, text=True, timeout=30); assert r.returncode == 0, r.stderr
+
 def test_failed_round_gives_notes_back(lab):
     l = lab(); l.cli("start")
     r = subprocess.run([sys.executable, "-c", """

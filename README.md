@@ -181,6 +181,7 @@ Records are saved in SQLite first. If ChromaDB is down, they wait there and are 
 | `app/store.py` | SQLite records and word search |
 | `app/reader.py` | The 24/7 reader: finds pages, collects notes, hands them to Claude |
 | `app/dashboard.py`, `app/dashboard.html` | The web page and the small read-only server behind it |
+| `app/health.py` | Measures the server's processor, memory, disk, network and programs for the website's Server page |
 | `app/website.py` | Sends data to the public website and starts agents that an approver accepted |
 | `app/chroma.py` | Saving to and searching ChromaDB, and the small service that holds it |
 | `app/update.py` | The server update: review, tests, install and undo |
@@ -266,7 +267,7 @@ It only reads: nothing on the page can start, stop or change an agent.
 
 ## The public website and new agents
 
-[ajju1501.github.io/research-agents](https://ajju1501.github.io/research-agents/) shows the same information to everybody, with a 3D map. GitHub hosts it, and the server sends it fresh data every 5 minutes. **Anyone with the link can read everything on it, including the gaps.**
+[ajju1501.github.io/research-agents](https://ajju1501.github.io/research-agents/) shows the same information to everybody, with a 3D map and a page about the server. GitHub hosts it, and the server sends it fresh data every 5 minutes. **Anyone with the link can read everything on it, including the gaps.**
 
 Friends can create an agent there:
 

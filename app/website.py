@@ -6,7 +6,7 @@ import fcntl, hashlib, json, os, re, subprocess, tempfile, time, urllib.request
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from . import chroma, dashboard, store
+from . import chroma, dashboard, health, store
 from .store import CFG, DOMAINS
 
 W = CFG["website"]
@@ -116,6 +116,10 @@ def related():
     store.put("related", {"gaps": len(gaps), "pairs": out})
     return out
 
+def server(n):
+    try: return health.measure(n)
+    except Exception as e: print(f"health: {type(e).__name__}: {e}"[:300], flush=True)   # the rest of the data still goes out
+
 def snapshot():
     n, all_ = time.time(), {"gaps": [], "rounds": [], "notes": [], "pages": []}
     for d in DOMAINS:
@@ -125,7 +129,7 @@ def snapshot():
         for k, most in (("gaps", 100), ("rounds", 8), ("notes", 12), ("pages", 8)): all_[k] += [i | {"d": d} for i in x[k][:most]]
     requests = [{k: r[k] for k in ("number", "author", "status", "problem", "decided_by", "seen")} | json.loads(r["body"]) for r in store.rows("select * from requests order by number desc limit 20")]
     return {"now": n, "claude": dashboard.claude(n), "model": dashboard.model(n, None), "domains": dashboard.domains(n), "related": related(),
-            "requests": requests, "approvers": W["approvers"], **all_}
+            "server": server(n), "requests": requests, "approvers": W["approvers"], **all_}
 
 def private():
     """Words that must never leave this machine."""
