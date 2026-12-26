@@ -40,7 +40,7 @@ def doing(what, domain="", about=""):
 def next_question():
     """The question Claude needs soonest that is not fully read yet: every domain's first one, then every second one."""
     last = {r["domain"]: r["t"] for r in store.rows("select domain, max(started) t from rounds group by domain")}
-    queues = {d: store.rows(QUEUE, d, 100) for d in sorted(store.DOMAINS, key=lambda d: last.get(d, 0))}
+    queues = {d: store.rows(QUEUE, d, 100) for d in sorted(store.DOMAINS, key=lambda d: last.get(d, 0)) if store.active(d)}
     links = {r["question_id"]: r for r in store.rows("select question_id, sum(status='read') n, sum(status='new') new from links group by 1")}
     for place in range(max(map(len, queues.values()), default=0)):
         for d, queue in queues.items():
@@ -124,7 +124,7 @@ def read(q, link):
 
 def more_questions():
     """Nothing is left to read: let the model suggest questions for the domain that has waited longest."""
-    ready = [d for d in store.DOMAINS if time.time() - store.get(f"more:{d}", 0) > 6 * 3600
+    ready = [d for d in store.DOMAINS if store.active(d) and time.time() - store.get(f"more:{d}", 0) > 6 * 3600
              and store.value("select count(*) from questions where domain=? and status='queued'", d) < store.CFG["limits"]["queue_per_domain"]]
     if not ready: raise Wait("Everything is read", 600)
     d = min(ready, key=lambda d: store.get(f"more:{d}", 0)); x = store.DOMAINS[d]
@@ -187,6 +187,7 @@ def allowed(): return store.get("state") in ("running", "finished") and not stor
 
 def step():
     """One small piece of work: one search, one page or one planning call."""
+    store.refresh()
     if not allowed(): raise Wait("Switched off" if store.get("reader_off") else "The run is stopped", 3600)
     if pages_today() >= R["pages_per_day"]: raise Wait("Today's page limit is reached", 600)
     if free_gb() < R["min_free_gb"]: raise Wait("Memory is low", 300)

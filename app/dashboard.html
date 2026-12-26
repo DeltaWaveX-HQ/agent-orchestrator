@@ -134,7 +134,7 @@ function drawChart(hours){
 function drawDomains(list){
   const focus = $("domains").contains(document.activeElement) && document.activeElement.dataset.id;
   put("domains", list.map(d => {
-    const doing = d.claude_now ? ["good", "Claude is working"] : d.paused ? ["bad", "Paused"] : d.model_now ? ["blue", "Qwen is working"] : d.due ? ["idle", d.due <= now() ? "Claude is next" : live.claude.ends && d.due >= live.claude.ends ? "Done for this run" : "Claude from " + clock(d.due)] : ["idle", "Nothing queued"];
+    const doing = d.claude_now ? ["good", "Claude is working"] : d.off || d.paused ? ["bad", d.off ? "Stopped" : "Paused"] : d.model_now ? ["blue", "Qwen is working"] : d.due ? ["idle", d.due <= now() ? "Claude is next" : live.claude.ends && d.due >= live.claude.ends ? "Done for this run" : "Claude from " + clock(d.due)] : ["idle", d.claude ? "Nothing queued" : "Qwen only"];
     const g = d.gaps, n = d.notes;
     return el("tr", {class: d.id === $("domain").value ? "on" : null}, el("td", {}, el("button", {"data-id": d.id, onclick: () => { $("domain").value = d.id; load(true); $("details").parentElement.scrollIntoView({behavior: "smooth"}); }}, d.name)),
       el("td", {class: "l"}, dot(doing[0]), doing[1]), [d.rounds, d.model_pages, d.claude_pages, (n.new || 0) + (n.offered || 0), n.kept || 0, n.dropped || 0, d.findings, g.supported || 0, g.weak || 0, g.rejected || 0, (g.thin || 0) + (g.candidate || 0) + (g.unchecked || 0)].map(v => el("td", {}, v.toLocaleString())));

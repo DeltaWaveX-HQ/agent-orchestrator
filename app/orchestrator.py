@@ -248,6 +248,7 @@ class Orchestrator:
                 del self.busy[k]
                 if f.exception(): store.event(f"{k} crashed: {f.exception()}")
         now = time.time()
+        store.refresh()
         if now >= self.next_send:
             self.next_send = now + 10
             if not self.sending or self.sending.done():   # its own thread, so a slow network never delays the clock
@@ -275,7 +276,7 @@ class Orchestrator:
         for d in sorted(DOMAINS, key=lambda d: last.get(d, 0)): self.start_round(d, now)   # longest wait goes first
 
     def start_round(self, d, now):
-        if len(self.busy) >= LIM["agents_at_once"] or store.get(f"paused:{d}"): return
+        if len(self.busy) >= LIM["agents_at_once"] or store.get(f"paused:{d}") or not store.active(d, claude=True): return
         with store.tx() as c:
             last = c.execute("select max(started), sum(status='running'), count(*) from rounds where domain=?", (d,)).fetchone()
             if last[1] or (last[0] and now < next_round(last[0])): return

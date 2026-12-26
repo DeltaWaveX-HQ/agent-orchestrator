@@ -261,6 +261,56 @@ def test_model_speed_ignores_a_step_seen_half_way():
     assert go(30, 1500, 5) is None and go(32, 1500, 15) is None and go(34, 1500, 25) == 5
     assert go(40, 100, 0, 2) is None and s.measure({"is_processing": False}, 41) == {"stage": "idle"}
 
+def test_friends_ask_for_agents_and_only_approvers_start_them(lab, tmp_path):
+    issues, comments, clock = [], [], [1_800_000_000]
+    stamp = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps((comments if "/comments" in self.path else issues)[::-1]).encode()
+            self.send_response_only(200); self.send_header("Date", self.date_time_string(clock[0])); self.end_headers(); self.wfile.write(body)
+        def log_message(self, *a): pass
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=s.serve_forever, daemon=True).start()
+    form = lambda name, who="Claude and Qwen": f"### Agent name\n\n{name}\n\n### What it researches\n\nInsurance needs of homes near forests.\n\n### First questions\n\n1. What do insurers say is missing in wildfire data?\n2. What do owners pay for cover today?\n\n### Who works on it\n\n{who}\n"
+    def ask(body, title="New agent: x"): issues.append({"number": len(issues) + 1, "title": title, "body": body, "state": "open", "user": {"login": "friend"}}); return len(issues)
+    def reply(n, who, word): clock[0] += 10; comments.append({"issue_url": f"https://x/issues/{n}", "user": {"login": who}, "body": word, "created_at": stamp(clock[0])}); clock[0] += 10
+    l = lab(url='"http://127.0.0.1:9"', every_hours=5, review_every_hours=12); l.cli("start")
+    env = l.env | {"ORCH_GITHUB_API": f"http://127.0.0.1:{s.server_port}"}
+    def look():
+        r = subprocess.run([sys.executable, "-c", "from app import website; website.time.time = lambda: %d; website.check_requests()" % clock[0]], env=env, capture_output=True, text=True, timeout=30); assert r.returncode == 0, r.stderr
+        clock[0] += 10
+    state = lambda n: l.q("select status, problem from requests where number=?", n)[0]
+    try:
+        a = ask(form("Wildfire cover")); b = ask(form("Defense")); c = ask("nonsense"); ask(form("Not a request"), "Hello"); look()
+        assert state(a) == ("waiting", "") and "already exists" in state(b)[1] and state(c)[0] == "unclear" and l.n("select count(*) from requests") == 3
+        assert l.n("select count(*) from notices where key like 'request-%'") == 1
+        reply(a, "friend", "approve"); reply(a, "ajju1501x", "approve"); reply(b, "ajju1501", "approve"); look()
+        assert state(a)[0] == "waiting" and state(b)[0] == "unclear"                                   # only approvers count
+        reply(a, "ajju1501", "approve"); issues[a - 1]["body"] = form("Something else"); look()
+        assert state(a)[0] == "waiting" and not (l.home / "domains.json").exists()                     # edited after the yes: ask again
+        reply(a, "Ajju1501", "Approve."); issues[a - 1]["state"] = "closed"; look()
+        added = json.loads((l.home / "domains.json").read_text()); assert state(a)[0] == "approved" and list(added) == ["team-something-else"]
+        assert l.n("select count(*) from questions where domain='team-something-else'") == 2
+        d = ask(form("Quiet one", "Qwen only")); look(); reply(d, "ajju1501", "approve")
+        l.serve(); l.wait("select count(*) from rounds where domain='team-something-else' and status='done'")   # the running orchestrator picks them up
+        look(); time.sleep(1.5); assert l.n("select count(*) from questions where domain='team-quiet-one'") == 2 and l.n("select count(*) from rounds where domain='team-quiet-one'") == 0
+        reply(a, "friend", "stop"); look(); assert state(a)[0] == "approved"
+        reply(a, "ajju1501", "stop"); look(); assert state(a)[0] == "stopped" and json.loads((l.home / "domains.json").read_text())["team-something-else"]["off"]
+        reply(a, "ajju1501", "approve"); look(); assert state(a)[0] == "approved"
+        e = ask(form("Unwanted")); look(); reply(e, "ajju1501", "reject"); look(); assert state(e)[0] == "rejected"
+    finally: s.shutdown()
+
+def test_website_gets_the_data_but_nothing_private(lab, tmp_path):
+    repo = tmp_path / "site.git"; subprocess.run(["git", "init", "-q", "--bare", str(repo)], check=True)
+    l = lab(every_hours=5, review_every_hours=12); (tmp_path / "config.toml").write_text((tmp_path / "config.toml").read_text().replace("[website]", f'[website]\npush = "{repo}"'))
+    l.cli("start"); l.serve(); l.wait(DONE, 4); l.wait("select count(*)=0 from gaps where status='candidate'")
+    go = lambda: subprocess.run([sys.executable, "-c", "from app import website; website.publish()"], env=l.env, capture_output=True, text=True, timeout=60)
+    r = go(); assert r.returncode == 0, r.stderr; assert go().returncode == 0
+    show = lambda *a: subprocess.run(["git", "--git-dir", str(repo), *a], capture_output=True, text=True).stdout
+    data = json.loads(show("show", "data:data.json")); assert len(data["gaps"]) == l.n("select count(*) from gaps") and len(data["domains"]) == 4
+    assert show("rev-list", "--count", "data").strip() == "1"                                          # old copies do not pile up
+    (l.home / "ntfy_topic").write_text("Clinics-secret"); c = sqlite3.connect(l.home / "orchestrator.db"); c.execute("update gaps set title='Clinics-secret' where id=1"); c.commit(); c.close()
+    r = go(); assert r.returncode and "private" in r.stderr
+
 def test_failed_round_gives_notes_back(lab):
     l = lab(); l.cli("start")
     r = subprocess.run([sys.executable, "-c", """

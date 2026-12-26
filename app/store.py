@@ -7,7 +7,31 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("ORCH_HOME", ROOT / "data"))
 CONFIG = Path(os.environ.get("ORCH_CONFIG", ROOT / "config.toml"))
 CFG = tomllib.loads(CONFIG.read_text())
-DOMAINS = CFG["domains"]
+ADDED = HOME / "domains.json"   # agents approved on the website
+
+class Domains(dict):
+    """Agents can be added while other threads are going through the list, so every pass uses its own copy."""
+    def __iter__(self): return iter(list(self.keys()))
+    def items(self): return list(super().items())
+    def values(self): return list(super().values())
+
+DOMAINS, _added = Domains(CFG["domains"]), None
+
+def refresh():
+    """Pick up agents that were approved, stopped or started again since the last look."""
+    global _added
+    stamp = ADDED.stat().st_mtime_ns if ADDED.exists() else None
+    if stamp == _added: return
+    for d, x in (json.loads(ADDED.read_text()) if stamp else {}).items():
+        if d not in CFG["domains"]: DOMAINS[d] = x
+    _added = stamp
+
+def active(d, claude=False):
+    """Whether a domain is worked on at all, or by Claude. Added ones can be stopped, or left to the open model."""
+    x = DOMAINS[d]
+    return not x.get("off") and (not claude or x.get("claude", True))
+
+refresh()
 
 SCHEMA = """
 create table if not exists settings(k text primary key, v text);
@@ -31,6 +55,8 @@ create table if not exists links(id integer primary key, question_id int, domain
   read real, unique(question_id, url));
 create table if not exists notes(id integer primary key, key text unique, domain text, question_id int, claim text, quote text,
   url text, status text default 'new', round_id text, created real, in_chroma real);
+create table if not exists requests(number integer primary key, author text, body text, mark text, seen real, status text,
+  problem text, decided_by text, decided real, domain text);
 """
 
 def connect():

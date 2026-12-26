@@ -79,7 +79,7 @@ def main():
     s.add_parser("start", help="begin a run").add_argument("--days", type=float, default=CFG["run"]["days"])
     s.add_parser("extend", help="add days").add_argument("days", type=float)
     s.add_parser("resume", help="continue after stop, or unpause a domain").add_argument("domain", nargs="?", choices=list(DOMAINS))
-    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", web="run the web page: everything the agents do", update="review and install the newest version from GitHub", report="write a report now", topic="show the ntfy topic", read="run the 24/7 reader", notes="show the newest collected notes", chroma="add saved records to ChromaDB").items(): s.add_parser(n, help=h)
+    for n, h in dict(stop="stop all agents now", round="run one extra round in every domain now", status="show progress", watch="live screen: who is doing what", web="run the web page: everything the agents do", website="keep the public website up to date and start approved agents", update="review and install the newest version from GitHub", report="write a report now", topic="show the ntfy topic", read="run the 24/7 reader", notes="show the newest collected notes", chroma="add saved records to ChromaDB").items(): s.add_parser(n, help=h)
     s.add_parser("reader", help="switch the reader on or off").add_argument("switch", choices=["on", "off"])
     a = p.parse_args()
     store.init()
@@ -110,6 +110,9 @@ def main():
         except chroma.ChromaError as e: raise SystemExit(str(e))
     elif a.cmd == "watch": watch()
     elif a.cmd == "web": dashboard.serve()
+    elif a.cmd == "website":
+        from . import website
+        website.serve()
     elif a.cmd == "update":
         from . import update
         try: update.main()

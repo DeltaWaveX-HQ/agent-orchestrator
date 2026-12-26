@@ -181,10 +181,11 @@ Records are saved in SQLite first. If ChromaDB is down, they wait there and are 
 | `app/store.py` | SQLite records and word search |
 | `app/reader.py` | The 24/7 reader: finds pages, collects notes, hands them to Claude |
 | `app/dashboard.py`, `app/dashboard.html` | The web page and the small read-only server behind it |
+| `app/website.py` | Sends data to the public website and starts agents that an approver accepted |
 | `app/chroma.py` | Saving to and searching ChromaDB, and the small service that holds it |
 | `app/update.py` | The server update: review, tests, install and undo |
 | `app/standin.py` | Free pretend agents for tests |
-| `deploy/` | Keeps the six services running on a Linux server |
+| `deploy/` | Keeps the seven services running on a Linux server |
 
 ## Quick start
 
@@ -224,6 +225,7 @@ Run these from this folder:
 | `python3 -m app serve` | Run the orchestrator. Research only happens while this is on |
 | `python3 -m app watch` | Live screen: which agent is doing what |
 | `python3 -m app web` | Run the web page at `http://localhost:18200` |
+| `python3 -m app website` | Keep the public website up to date and start approved agents |
 | `python3 -m app notes` | Show the newest notes from the reader |
 | `python3 -m app reader off` | Pause the reader after its current page; `on` continues |
 | `python3 -m app status` | Show progress |
@@ -261,6 +263,22 @@ ssh -N -L 18200:127.0.0.1:18200 user@your-server
 ```
 
 It only reads: nothing on the page can start, stop or change an agent.
+
+## The public website and new agents
+
+[ajju1501.github.io/research-agents](https://ajju1501.github.io/research-agents/) shows the same information to everybody, with a 3D map. GitHub hosts it, and the server sends it fresh data every 5 minutes. **Anyone with the link can read everything on it, including the gaps.**
+
+Friends can create an agent there:
+
+1. The form opens a GitHub issue in [research-agents](https://github.com/ajju1501/research-agents) with the answers filled in.
+2. The approvers get a phone message.
+3. When someone in `approvers` replies `approve`, the agent starts within about 5 minutes. `reject` refuses it, and `stop` switches a running one off.
+
+Replies from anybody else are ignored. If a request is edited after a reply, that reply no longer counts. A new agent only gets a name, a scope and questions, so it has the same limits and tools as the others. At most 10 can be added.
+
+To add an approver, put their GitHub name in `approvers` under `[website]` in `config.toml`. Only the owner of the website's repository should be able to write to it, because anybody who can write there can edit other people's replies.
+
+On a server this needs `deploy/website.service`, a deploy key for the website's repository in `data/website_key`, and GitHub's own keys in `data/website_hosts`.
 
 ## ChromaDB and the reader on a server
 

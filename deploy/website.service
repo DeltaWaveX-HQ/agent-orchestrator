@@ -1,0 +1,19 @@
+# User service for the server: ~/.config/systemd/user/website.service
+[Unit]
+Description=Sends data to the public website and starts approved agents
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/agent-orchestrator
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m app website
+Restart=always
+RestartSec=10
+MemoryMax=300M
+Nice=10
+CPUWeight=50
+OOMScoreAdjust=700
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

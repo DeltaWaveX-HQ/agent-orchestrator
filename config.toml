@@ -55,6 +55,12 @@ min_free_gb = 1.5          # stop reading while the machine has less free memory
 [dashboard]                # the web page; only this machine can open it
 port = 18200
 
+[website]                  # the public website, updated from this machine
+repo = "ajju1501/research-agents"
+approvers = ["ajju1501", "prasadb488"]   # GitHub names that may approve, reject or stop agents
+minutes = 5
+max_added = 10             # most agents that can be added from the website
+
 [domains.healthcare]
 name = "Healthcare"
 scope = "Hospitals, clinics, diagnostics, patient care, health administration and health data."

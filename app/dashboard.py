@@ -28,7 +28,7 @@ def upcoming(n):
     """(time, domain, question) for every domain's next round, soonest first."""
     last = {r["domain"]: r for r in store.rows("select domain, max(started) t, sum(status='running') busy from rounds group by domain")}
     soon = sorted((max(orchestrator.next_round(last[d]["t"]), n) if d in last else n, i, d) for i, d in enumerate(DOMAINS)
-                  if not store.get(f"paused:{d}") and not (d in last and last[d]["busy"]))
+                  if not store.get(f"paused:{d}") and store.active(d, claude=True) and not (d in last and last[d]["busy"]))
     out = [(t, d, store.one(orchestrator.QUEUE, d, 1)) for t, _, d in soon]
     return [(t, d, q["text"]) for t, d, q in out if q]
 
@@ -103,7 +103,7 @@ def domains(n):
                 "union all select g.domain, p.url from pages p join gaps g on p.round_id='check-'||g.id) group by 1")
     left = count("select domain, status, count(*) n from questions where status='queued' group by 1")
     due, busy, r = {d: t for t, d, _ in upcoming(n)}, {c["domain"] for c in working(n)}, store.get("reader") or {}
-    return [{"id": d, "name": x["name"], "paused": bool(store.get(f"paused:{d}")), "claude_now": d in busy, "due": due.get(d),
+    return [{"id": d, "name": x["name"], "scope": x["scope"], "off": bool(x.get("off")), "claude": x.get("claude", True), "added": "request" in x, "paused": bool(store.get(f"paused:{d}")), "claude_now": d in busy, "due": due.get(d),
              "model_now": r.get("domain") == d and r.get("what") != "waiting" and n - r.get("since", 0) < 1500,
              "rounds": rounds[d].get("done", 0), "model_pages": links[d].get("read", 0), "claude_pages": own[d].get("read", 0),
              "notes": notes[d], "findings": found[d].get("finding", 0), "gaps": gaps[d], "questions": left[d].get("queued", 0)} for d, x in DOMAINS.items()]
@@ -160,7 +160,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.speed, self.lock, self.made, self.body = Speed(), threading.Lock(), 0, b""
     def live(self):
         with self.lock:   # many open pages cost no more than one
-            n = self.speed.seen = time.time()
+            n = self.speed.seen = time.time(); store.refresh()
             if n - self.made > 2:
                 self.body = json.dumps({"now": n, "claude": claude(n), "model": model(n, self.speed.now), "domains": domains(n)}).encode(); self.made = n
             return self.body
